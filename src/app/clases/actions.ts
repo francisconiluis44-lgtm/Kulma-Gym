@@ -204,8 +204,8 @@ export async function cancelarReserva(params: CancelarParams): Promise<{ ok: tru
 
   const gym = await getGymContext()
 
-  // Bloqueo de cancelación el mismo día (TABA permite cancelar en cualquier momento)
-  if (gym.slug !== 'taba') {
+  // Bloqueo de cancelación el mismo día (TABA y Fullbody permiten cancelar en cualquier momento)
+  if (gym.slug !== 'taba' && gym.slug !== 'fullbody') {
     const hoyAR = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
     if (params.fechaOcurrencia === hoyAR) {
       return { error: 'No podés cancelar una clase el mismo día.' }
