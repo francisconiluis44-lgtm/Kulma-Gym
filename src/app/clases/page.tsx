@@ -354,7 +354,7 @@ export default async function ClasesAlumnoPage() {
             <p className="text-navy font-body text-sm">No estás registrado como alumno de este gimnasio.</p>
           </div>
         ) : (
-          <ClasesView semanas={semanas} quotaInfo={quotaInfo} termino={termino} cancelacionMismoDia={gym.slug === 'taba'} gymSlug={gym.slug} />
+          <ClasesView semanas={semanas} quotaInfo={quotaInfo} termino={termino} cancelacionMismoDia={gym.slug === 'taba' || gym.slug === 'fullbody'} gymSlug={gym.slug} />
         )}
       </div>
     </div>
