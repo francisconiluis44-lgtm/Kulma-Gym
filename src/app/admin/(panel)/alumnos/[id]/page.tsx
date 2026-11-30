@@ -104,7 +104,7 @@ export default async function EditarAlumnoPage({
   })()
 
   // Fase 2: resto de queries en paralelo
-  const [{ data: cobros }, { data: contactosRaw }, { count: clasesRealizadas }, { count: clasesReservadas }] = await Promise.all([
+  const [{ data: cobros }, { data: contactosRaw }, { count: clasesRealizadas }, { count: clasesReservadas }, { data: reservasClasesRaw }] = await Promise.all([
     cobrosQuery,
     adminSupabaseAny
       .from('contactos_alumnos')
@@ -115,7 +115,22 @@ export default async function EditarAlumnoPage({
       .limit(20),
     realizadasQ,
     reservadasQ,
+    adminSupabaseAny
+      .from('clases_reservas')
+      .select('id, fecha_ocurrencia, estado, clases_series(nombre), clases_excepciones(nombre)')
+      .eq('alumno_id', id)
+      .eq('gimnasio_id', gimnasioId)
+      .order('fecha_ocurrencia', { ascending: false })
+      .limit(60),
   ])
+
+  const reservasClases = (reservasClasesRaw ?? []) as {
+    id: string
+    fecha_ocurrencia: string
+    estado: string
+    clases_series: { nombre: string } | null
+    clases_excepciones: { nombre: string | null } | null
+  }[]
 
   const turnosRealizadosSemana = 0
   const turnosReservadosSemana = 0
@@ -441,6 +456,40 @@ export default async function EditarAlumnoPage({
             </ul>
           )}
         </div>
+
+        {/* Historial de turnos */}
+        {reservasClases.length > 0 && (
+          <div className="mt-6 pt-6 border-t border-gray-100">
+            <p className="section-label text-xs font-semibold font-body text-navy/40 uppercase tracking-widest mb-3">
+              Historial de turnos
+            </p>
+            <ul className="space-y-0">
+              {reservasClases.map((r) => {
+                const nombre = r.clases_series?.nombre ?? r.clases_excepciones?.nombre ?? 'Clase especial'
+                const badge = (
+                  r.estado === 'confirmada' ? { text: 'Reservada', cn: 'bg-blue-50 text-blue-600' } :
+                  r.estado === 'asistida'   ? { text: 'Asistió',   cn: 'bg-green-50 text-green-700' } :
+                  r.estado === 'ausente'    ? { text: 'Ausente',   cn: 'bg-red-50 text-red-500' } :
+                  r.estado === 'cancelada_alumno' ? { text: 'Canceló', cn: 'bg-gray-100 text-gray-400' } :
+                  { text: r.estado, cn: 'bg-gray-100 text-gray-400' }
+                )
+                return (
+                  <li key={r.id} className="flex items-center justify-between gap-2 py-2 border-b border-gray-50 last:border-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="text-xs font-body text-navy/40 tabular-nums shrink-0 w-10">
+                        {new Date(r.fecha_ocurrencia + 'T00:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}
+                      </p>
+                      <p className="text-sm font-body text-navy truncate">{nombre}</p>
+                    </div>
+                    <span className={`text-xs font-body font-semibold px-2 py-0.5 rounded-full shrink-0 ${badge.cn}`}>
+                      {badge.text}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
 
         <ContactosSection alumnoId={alumno.id} contactosIniciales={contactos} />
 

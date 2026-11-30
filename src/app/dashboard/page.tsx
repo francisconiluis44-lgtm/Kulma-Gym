@@ -98,6 +98,23 @@ export default async function DashboardPage() {
       .lt('fecha_ocurrencia', finMes),
   ])
 
+  // Para TABA: recalcular clases usadas por período de membresía (no mes calendario)
+  let clasesUsadasBar = clasesUsadasMes ?? 0
+  if (gym.slug === 'taba' && alumno?.fecha_vencimiento) {
+    const vencDate = new Date(alumno.fecha_vencimiento + 'T12:00:00Z')
+    vencDate.setUTCDate(vencDate.getUTCDate() - 31)
+    const inicioMembresia = vencDate.toISOString().split('T')[0]!
+    const { count: countMembresia } = await adminSupabase
+      .from('clases_reservas')
+      .select('id', { count: 'exact', head: true })
+      .eq('alumno_id', user.id)
+      .eq('gimnasio_id', gym.id)
+      .in('estado', ['asistida'])
+      .gte('fecha_ocurrencia', inicioMembresia)
+      .lte('fecha_ocurrencia', alumno.fecha_vencimiento)
+    clasesUsadasBar = countMembresia ?? 0
+  }
+
   // Redirect if admin forced a password reset
   if ((alumno as (typeof alumno & { must_change_password?: boolean }) | null)?.must_change_password) {
     redirect('/cambiar-password')
@@ -385,7 +402,7 @@ export default async function DashboardPage() {
         {/* ── Cuota de clases del mes ── */}
         {(clasesCount ?? 0) > 0 && (al?.clases_por_mes ?? null) !== null && (() => {
           const cuota = al!.clases_por_mes!
-          const usadas = clasesUsadasMes ?? 0
+          const usadas = clasesUsadasBar
           const restantes = Math.max(0, cuota - usadas)
           const pct = Math.min(100, (usadas / cuota) * 100)
           const agotada = restantes === 0
