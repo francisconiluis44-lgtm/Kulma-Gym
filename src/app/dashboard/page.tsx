@@ -35,6 +35,17 @@ export default async function DashboardPage() {
   lunesDate.setDate(hoyDate.getDate() - diasDesdeElLunes)
   const lunesStr = lunesDate.toISOString().split('T')[0]
 
+  // Auto-marcar confirmadas pasadas como asistidas (solo TABA)
+  if (gym.slug === 'taba') {
+    await adminSupabase
+      .from('clases_reservas')
+      .update({ estado: 'asistida' })
+      .eq('alumno_id', user.id)
+      .eq('gimnasio_id', gym.id)
+      .eq('estado', 'confirmada')
+      .lt('fecha_ocurrencia', hoyAR)
+  }
+
   const [
     { data: alumno },
     { data: comunicados },
@@ -82,7 +93,7 @@ export default async function DashboardPage() {
       .select('id', { count: 'exact', head: true })
       .eq('alumno_id', user.id)
       .eq('gimnasio_id', gym.id)
-      .in('estado', ['confirmada', 'asistida', 'ausente'])
+      .in('estado', gym.slug === 'taba' ? ['asistida'] : ['confirmada', 'asistida', 'ausente'])
       .gte('fecha_ocurrencia', inicioMes)
       .lt('fecha_ocurrencia', finMes),
   ])
