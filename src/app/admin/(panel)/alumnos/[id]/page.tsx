@@ -43,6 +43,17 @@ export default async function EditarAlumnoPage({
   sundayDate.setUTCDate(mondayDate.getUTCDate() + 6)
   const finSemana = sundayDate.toISOString().split('T')[0]!
 
+  // Auto-marcar confirmadas pasadas como asistidas (TABA)
+  if (isTaba) {
+    await adminSupabase
+      .from('clases_reservas')
+      .update({ estado: 'asistida' })
+      .eq('alumno_id', id)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('estado', 'confirmada')
+      .lt('fecha_ocurrencia', hoyStr)
+  }
+
   const cobrosQuery = esOwner
     ? adminSupabase
         .from('cobros')
