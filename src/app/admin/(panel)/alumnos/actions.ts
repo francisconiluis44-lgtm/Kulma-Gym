@@ -14,6 +14,17 @@ export async function archivarAlumno(alumnoId: string): Promise<{ ok: true } | {
     .eq('id', alumnoId)
     .eq('gimnasio_id', gimnasioId)
   if (error) return { error: 'Error al archivar el alumno.' }
+
+  // Cancelar reservas futuras confirmadas
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+  await adminSupabase
+    .from('clases_reservas')
+    .update({ estado: 'cancelada_alumno' })
+    .eq('alumno_id', alumnoId)
+    .eq('gimnasio_id', gimnasioId)
+    .eq('estado', 'confirmada')
+    .gte('fecha_ocurrencia', hoy)
+
   revalidatePath(`/admin/alumnos/${alumnoId}`)
   revalidatePath('/admin/alumnos')
   return { ok: true }
