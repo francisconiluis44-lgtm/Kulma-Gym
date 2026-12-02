@@ -35,8 +35,8 @@ export default async function DashboardPage() {
   lunesDate.setDate(hoyDate.getDate() - diasDesdeElLunes)
   const lunesStr = lunesDate.toISOString().split('T')[0]
 
-  // Auto-marcar confirmadas pasadas como asistidas (solo TABA)
-  if (gym.slug === 'taba') {
+  // Auto-marcar confirmadas pasadas como asistidas (TABA y Fullbody)
+  if (gym.slug === 'taba' || gym.slug === 'fullbody') {
     await adminSupabase
       .from('clases_reservas')
       .update({ estado: 'asistida' })
