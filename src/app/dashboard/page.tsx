@@ -278,7 +278,7 @@ export default async function DashboardPage() {
         />
         <div className="max-w-lg mx-auto flex items-center justify-between relative">
           <div>
-            <p className="text-[10px] font-body text-white/40 font-semibold tracking-[0.2em] uppercase mb-1.5">Tu mejor versión empieza hoy</p>
+            <p className="text-[10px] font-body text-white/40 font-semibold tracking-[0.2em] uppercase mb-1.5">Solo en movimiento evolucionamos</p>
             {(gym.logo_header_url || gym.logo_url) ? (
               <img src={gym.logo_header_url ?? gym.logo_url!} alt={gym.nombre} className="h-14 object-contain" />
             ) : (
