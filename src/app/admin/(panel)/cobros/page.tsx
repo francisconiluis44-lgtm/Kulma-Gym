@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAdminSession } from '@/lib/admin-auth'
 import AnularCobroModal from './AnularCobroModal'
+import GastosTab from './GastosTab'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,10 +14,16 @@ const METODO_LABELS: Record<string, string> = {
   otro: 'Otro',
 }
 
-export default async function CobrosPage() {
+export default async function CobrosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>
+}) {
   const { gimnasioId, rol } = await getAdminSession()
   if (rol !== 'owner') redirect('/admin')
   const adminSupabase = createAdminClient()
+  const { tab } = await searchParams
+  const activeTab = tab === 'gastos' ? 'gastos' : 'cobros'
 
   const hoyAR = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
   const hoy = new Date(hoyAR + 'T00:00:00')
@@ -33,6 +40,7 @@ export default async function CobrosPage() {
     { data: cobrosMes },
     { data: alumnosMap },
     { data: cobrosExtMes },
+    { data: gastosMes },
   ] = await Promise.all([
     adminSupabase
       .from('alumnos')
@@ -71,6 +79,13 @@ export default async function CobrosPage() {
       .eq('gimnasio_id', gimnasioId)
       .gte('fecha', primerDiaMes)
       .order('fecha', { ascending: false }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (adminSupabase as any)
+      .from('gastos')
+      .select('id, monto, descripcion, fecha')
+      .eq('gimnasio_id', gimnasioId)
+      .gte('fecha', primerDiaMes)
+      .order('fecha', { ascending: false }),
   ])
 
   const nombreMap = new Map((alumnosMap ?? []).map((a) => [a.id, a.nombre_completo]))
@@ -97,11 +112,39 @@ export default async function CobrosPage() {
     return `https://wa.me/${phone}?text=${encodeURIComponent(texto)}`
   }
 
+  const gastosData = (gastosMes ?? []) as Array<{ id: string; monto: number; descripcion: string; fecha: string }>
+
   return (
     <div className="space-y-6 max-w-lg">
       <div>
         <h2 className="text-2xl font-heading font-extrabold text-navy">Cobros</h2>
       </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 bg-navy/5 rounded-xl p-1">
+        <Link
+          href="/admin/cobros"
+          className={`flex-1 text-center text-sm font-body font-semibold py-2 rounded-lg transition-colors ${activeTab === 'cobros' ? 'bg-white text-navy shadow-sm' : 'text-navy/50 hover:text-navy'}`}
+        >
+          Ingresos
+        </Link>
+        <Link
+          href="/admin/cobros?tab=gastos"
+          className={`flex-1 text-center text-sm font-body font-semibold py-2 rounded-lg transition-colors ${activeTab === 'gastos' ? 'bg-white text-navy shadow-sm' : 'text-navy/50 hover:text-navy'}`}
+        >
+          Egresos
+        </Link>
+      </div>
+
+      {activeTab === 'gastos' && (
+        <GastosTab
+          gastos={gastosData}
+          totalIngresos={totalMes}
+          primerDiaMes={primerDiaMes}
+        />
+      )}
+
+      {activeTab === 'cobros' && (<>
 
       {/* Resumen del mes */}
       <div className="grid grid-cols-2 gap-3">
@@ -339,6 +382,7 @@ export default async function CobrosPage() {
           </ul>
         )}
       </div>
+    </>)}
     </div>
   )
 }

@@ -47,6 +47,48 @@ export async function registrarCobro(params: {
   return { ok: true }
 }
 
+export async function crearGasto(params: {
+  monto: number
+  descripcion: string
+  fecha: string
+}): Promise<{ ok: true } | { error: string }> {
+  const { gimnasioId, rol } = await getAdminSession()
+  if (rol !== 'owner') return { error: 'Sin permisos.' }
+  const adminSupabase = createAdminClient()
+
+  const { monto, descripcion, fecha } = params
+  if (!descripcion.trim()) return { error: 'La descripción es obligatoria.' }
+  if (monto <= 0) return { error: 'El monto debe ser mayor a 0.' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (adminSupabase as any)
+    .from('gastos')
+    .insert({ gimnasio_id: gimnasioId, monto, descripcion: descripcion.trim(), fecha })
+
+  if (error) return { error: 'Error al registrar el gasto.' }
+  revalidatePath('/admin/cobros')
+  return { ok: true }
+}
+
+export async function eliminarGasto(
+  id: string
+): Promise<{ ok: true } | { error: string }> {
+  const { gimnasioId, rol } = await getAdminSession()
+  if (rol !== 'owner') return { error: 'Sin permisos.' }
+  const adminSupabase = createAdminClient()
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (adminSupabase as any)
+    .from('gastos')
+    .delete()
+    .eq('id', id)
+    .eq('gimnasio_id', gimnasioId)
+
+  if (error) return { error: 'Error al eliminar el gasto.' }
+  revalidatePath('/admin/cobros')
+  return { ok: true }
+}
+
 export async function anularCobro(
   id: string,
   motivo: string
