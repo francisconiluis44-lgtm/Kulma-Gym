@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getAdminSession } from '@/lib/admin-auth'
 import AnularCobroModal from './AnularCobroModal'
 import GastosTab from './GastosTab'
+import ExportarCobros from './ExportarCobros'
 
 export const dynamic = 'force-dynamic'
 
@@ -295,6 +296,9 @@ export default async function CobrosPage({
           <p className="text-sm text-navy/40 font-body">Todo al día. No hay membresías vencidas ni por vencer esta semana.</p>
         </div>
       )}
+
+      {/* Exportar */}
+      <ExportarCobros />
 
       {/* Historial del mes */}
       <div className="bg-white rounded-2xl shadow-sm px-6 py-5">
