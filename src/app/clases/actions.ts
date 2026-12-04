@@ -44,9 +44,9 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
   const gym = await getGymContext()
   const adminSupabase = createAdminClient()
 
-  // Cupo físico de la clase
+  // Cupo físico de la clase (internos + externos)
   if (params.cupoMaximo > 0) {
-    const { count } = await adminSupabase
+    const { count: internalCount } = await adminSupabase
       .from('clases_reservas')
       .select('id', { count: 'exact', head: true })
       .eq('gimnasio_id', gym.id)
@@ -57,7 +57,20 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
         params.excepcionId ?? params.serieId ?? '',
       )
 
-    if ((count ?? 0) >= params.cupoMaximo) return { error: 'No hay cupo disponible.' }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { count: externalCount } = await (adminSupabase as any)
+      .from('clases_reservas_externas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gym.id)
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    if ((internalCount ?? 0) + (externalCount ?? 0) >= params.cupoMaximo) {
+      return { error: 'No hay cupo disponible.' }
+    }
   }
 
   // Cuota mensual/semanal + vencimiento de membresía

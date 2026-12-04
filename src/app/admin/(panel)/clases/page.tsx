@@ -71,10 +71,19 @@ export default async function ClasesPage({ searchParams }: { searchParams: Searc
     .gte('fecha_ocurrencia', lunes)
     .lte('fecha_ocurrencia', domingo)
 
-  // Build count maps
+  // 4. Load external reservation counts for this week
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: reservasExternas } = await (supabase as any)
+    .from('clases_reservas_externas')
+    .select('serie_id, excepcion_id, fecha_ocurrencia')
+    .eq('gimnasio_id', gimnasioId)
+    .gte('fecha_ocurrencia', lunes)
+    .lte('fecha_ocurrencia', domingo)
+
+  // Build count maps (internal + external)
   const cntSerie: Record<string, number> = {}   // key: `${serie_id}|${fecha}`
   const cntExcep: Record<string, number> = {}   // key: excepcion_id
-  for (const r of reservas ?? []) {
+  for (const r of [...(reservas ?? []), ...(reservasExternas ?? [])]) {
     if (r.excepcion_id) {
       cntExcep[r.excepcion_id] = (cntExcep[r.excepcion_id] ?? 0) + 1
     } else if (r.serie_id && r.fecha_ocurrencia) {
