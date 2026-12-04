@@ -302,8 +302,9 @@ export async function cancelarClaseEspecial(excepcionId: string): Promise<Result
   if (!ex) return { error: 'Clase especial no encontrada.' }
 
   // Eliminar las reservas primero (la FK impide borrar la excepción si existen)
-  // Los eventos de reserva también se eliminan por CASCADE desde clases_reservas.
   await supabase.from('clases_reservas').delete().eq('excepcion_id', excepcionId)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (supabase as any).from('clases_reservas_externas').delete().eq('excepcion_id', excepcionId)
 
   const { error } = await supabase
     .from('clases_excepciones')
@@ -321,10 +322,16 @@ export async function getInscriptos(
   serieId: string | null,
   excepcionId: string | null,
   fecha: string | null
-): Promise<{ alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[] } | Err> {
+): Promise<{
+  alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[]
+  externos: { id: string; alumno_externo_id: string; nombre_completo: string }[]
+} | Err> {
   const { gimnasioId } = await getAdminSession()
   const supabase = createAdminClient()
 
+  if (!serieId && !excepcionId) return { error: 'Parámetros inválidos.' }
+
+  // Internal students
   let reservasQuery = supabase
     .from('clases_reservas')
     .select('alumno_id')
@@ -335,25 +342,163 @@ export async function getInscriptos(
     reservasQuery = reservasQuery.eq('serie_id', serieId).eq('fecha_ocurrencia', fecha)
   } else if (excepcionId) {
     reservasQuery = reservasQuery.eq('excepcion_id', excepcionId)
-  } else {
-    return { error: 'Parámetros inválidos.' }
   }
 
   const { data: reservas, error: resError } = await reservasQuery
   if (resError) return { error: 'Error al cargar inscriptos.' }
 
   const ids = (reservas ?? []).map(r => r.alumno_id)
-  if (ids.length === 0) return { alumnos: [] }
+  let alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[] = []
+  if (ids.length > 0) {
+    const { data, error: alnError } = await supabase
+      .from('alumnos')
+      .select('id, nombre_completo, whatsapp')
+      .in('id', ids)
+      .order('nombre_completo')
+    if (alnError) return { error: 'Error al cargar datos de alumnos.' }
+    alumnos = data ?? []
+  }
 
-  const { data: alumnos, error: alnError } = await supabase
-    .from('alumnos')
-    .select('id, nombre_completo, whatsapp')
-    .in('id', ids)
+  // External students
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let externasQuery = (supabase as any)
+    .from('clases_reservas_externas')
+    .select('id, alumno_externo_id, alumnos_externos(nombre_completo)')
+    .eq('gimnasio_id', gimnasioId)
+
+  if (serieId && fecha) {
+    externasQuery = externasQuery.eq('serie_id', serieId).eq('fecha_ocurrencia', fecha)
+  } else if (excepcionId) {
+    externasQuery = externasQuery.eq('excepcion_id', excepcionId)
+  }
+
+  const { data: externasData } = await externasQuery
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const externos = ((externasData ?? []) as any[])
+    .map((r: any) => ({
+      id: r.id as string,
+      alumno_externo_id: r.alumno_externo_id as string,
+      nombre_completo: (r.alumnos_externos?.nombre_completo ?? 'Desconocido') as string,
+    }))
+    .sort((a, b) => a.nombre_completo.localeCompare(b.nombre_completo))
+
+  return { alumnos, externos }
+}
+
+// ─── Inscribir alumno externo en clase ────────────────────────────────────
+export async function inscribirExternoEnClase(params: {
+  alumnoExternoId: string
+  serieId: string | null
+  excepcionId: string | null
+  fechaOcurrencia: string
+  cupoMaximo: number
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  const supabase = createAdminClient()
+
+  // Verify alumno belongs to gym
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { count: externoCount } = await (supabase as any)
+    .from('alumnos_externos')
+    .select('id', { count: 'exact', head: true })
+    .eq('id', params.alumnoExternoId)
+    .eq('gimnasio_id', gimnasioId)
+  if (!externoCount) return { error: 'Alumno no encontrado.' }
+
+  // Check cupo (internal + external)
+  if (params.cupoMaximo > 0) {
+    const { count: internalCount } = await supabase
+      .from('clases_reservas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gimnasioId)
+      .eq('estado', 'confirmada')
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { count: externalCount } = await (supabase as any)
+      .from('clases_reservas_externas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    if ((internalCount ?? 0) + (externalCount ?? 0) >= params.cupoMaximo) {
+      return { error: 'No hay cupo disponible.' }
+    }
+  }
+
+  // Check not already inscribed
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let dupQuery = (supabase as any)
+    .from('clases_reservas_externas')
+    .select('id', { count: 'exact', head: true })
+    .eq('alumno_externo_id', params.alumnoExternoId)
+    .eq('gimnasio_id', gimnasioId)
+    .eq('fecha_ocurrencia', params.fechaOcurrencia)
+  dupQuery = params.excepcionId
+    ? dupQuery.eq('excepcion_id', params.excepcionId)
+    : dupQuery.eq('serie_id', params.serieId)
+  const { count: dupCount } = await dupQuery
+  if ((dupCount ?? 0) > 0) return { error: 'Este alumno ya está inscripto en esta clase.' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase as any)
+    .from('clases_reservas_externas')
+    .insert({
+      gimnasio_id: gimnasioId,
+      alumno_externo_id: params.alumnoExternoId,
+      serie_id: params.serieId,
+      excepcion_id: params.excepcionId,
+      fecha_ocurrencia: params.fechaOcurrencia,
+    })
+
+  if (error) return { error: 'Error al inscribir el alumno.' }
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
+// ─── Desinscribir alumno externo de clase ─────────────────────────────────
+export async function desinscribirExternoDeClase(reservaExternaId: string): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  const supabase = createAdminClient()
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase as any)
+    .from('clases_reservas_externas')
+    .delete()
+    .eq('id', reservaExternaId)
+    .eq('gimnasio_id', gimnasioId)
+
+  if (error) return { error: 'Error al desinscribir el alumno.' }
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
+// ─── Listado de alumnos externos disponibles para agregar ────────────────
+export async function getAlumnosExternosDisponibles(): Promise<
+  { externos: { id: string; nombre_completo: string }[] } | Err
+> {
+  const { gimnasioId } = await getAdminSession()
+  const supabase = createAdminClient()
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
+    .from('alumnos_externos')
+    .select('id, nombre_completo')
+    .eq('gimnasio_id', gimnasioId)
     .order('nombre_completo')
 
-  if (alnError) return { error: 'Error al cargar datos de alumnos.' }
-
-  return { alumnos: alumnos ?? [] }
+  if (error) return { error: 'Error al cargar alumnos externos.' }
+  return { externos: (data ?? []) as { id: string; nombre_completo: string }[] }
 }
 
 // ─── Editar versión activa (horarios habituales) ──────────────────────────
