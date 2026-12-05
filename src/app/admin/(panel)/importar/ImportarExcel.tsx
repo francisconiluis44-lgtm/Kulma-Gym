@@ -47,6 +47,7 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
   const [columnaMetodo, setColumnaMetodo] = useState('')
   const [columnaNotas, setColumnaNotas] = useState('')
   const [formatoFecha, setFormatoFecha] = useState<FormatoFecha>('auto')
+  const [anioMatriz, setAnioMatriz] = useState<number>(new Date().getFullYear())
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -89,6 +90,7 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
         setColumnaMetodo(cols.includes(saved.columnaMetodo) ? saved.columnaMetodo : '')
         setColumnaNotas(cols.includes(saved.columnaNotas) ? saved.columnaNotas : '')
         setFormatoFecha(saved.formatoFecha ?? (saved.swapDiasMes ? 'ydm' : 'auto'))
+        if (saved.anioMatriz) setAnioMatriz(saved.anioMatriz)
         setConfigCargada(true)
       } else {
         setColumnaNombre(cols[0] ?? '')
@@ -110,7 +112,8 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
     if (dosColumnas && !columnaApellido) return
     setLoading(true); setError(null)
     try {
-      saveMapping(tipo, { hoja, formato, columnaNombre, columnaApellido, dosColumnas, columnaFecha, columnaMonto, columnaMetodo, columnaNotas, formatoFecha })
+      saveMapping(tipo, { hoja, formato, columnaNombre, columnaApellido, dosColumnas, columnaFecha, columnaMonto, columnaMetodo, columnaNotas, formatoFecha, anioMatriz })
+      const esCobrosMatriz = tipo === 'cobros' && formato === 'matriz'
       const mapping: MappingImport = {
         tipo,
         formato,
@@ -118,13 +121,14 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
         columnaNombre,
         ...(dosColumnas && columnaApellido ? { columnaApellido } : {}),
         ...(tipo === 'asistencias' && formato === 'filas' && columnaFecha ? { columnaFecha } : {}),
-        ...(tipo === 'cobros' ? {
+        ...(tipo === 'cobros' && !esCobrosMatriz ? {
           columnaFecha: columnaFecha || undefined,
           columnaMonto: columnaMonto || undefined,
           columnaMetodo: columnaMetodo || undefined,
           columnaNotas: columnaNotas || undefined,
         } : {}),
-        ...(formatoFecha !== 'auto' ? { formatoFecha } : {}),
+        ...(formatoFecha !== 'auto' && !esCobrosMatriz ? { formatoFecha } : {}),
+        ...(esCobrosMatriz ? { anioMatriz } : {}),
       }
 
       const resultados = await Promise.all(
@@ -233,6 +237,7 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
     setHoja(''); setFormato('filas')
     setColumnaNombre(''); setColumnaApellido(''); setDosColumnas(false); setColumnaFecha('')
     setColumnaMonto(''); setColumnaMetodo(''); setColumnaNotas(''); setFormatoFecha('auto')
+    setAnioMatriz(new Date().getFullYear())
   }
 
   // ─── Datos derivados ────────────────────────────────────────────────────────
@@ -384,7 +389,7 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
             </div>
           )}
 
-          {tipo === 'asistencias' && (
+          {(tipo === 'asistencias' || tipo === 'cobros') && (
             <div>
               <label className="block text-xs font-body font-semibold tracking-widest text-navy/50 uppercase mb-2">Formato</label>
               <div className="grid grid-cols-2 gap-3">
@@ -393,14 +398,30 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
                     className={`p-3 rounded-xl border text-left transition-colors
                       ${formato === f ? 'border-orange bg-orange/5' : 'border-navy/15 hover:border-navy/30'}`}>
                     <p className={`text-sm font-heading font-bold ${formato === f ? 'text-orange' : 'text-navy'}`}>
-                      {f === 'filas' ? 'Por filas' : 'Matriz'}
+                      {f === 'filas' ? 'Por filas' : tipo === 'cobros' ? 'Matriz mensual' : 'Matriz'}
                     </p>
                     <p className="text-xs font-body text-navy/50 mt-0.5">
-                      {f === 'filas' ? 'Una fila por asistencia' : 'Fechas como columnas'}
+                      {f === 'filas'
+                        ? (tipo === 'cobros' ? 'Un cobro por fila' : 'Una asistencia por fila')
+                        : (tipo === 'cobros' ? 'Alumnos en filas, meses en columnas' : 'Fechas como columnas')}
                     </p>
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {tipo === 'cobros' && formato === 'matriz' && (
+            <div>
+              <label className="block text-xs font-body font-semibold tracking-widest text-navy/50 uppercase mb-2">Año</label>
+              <input
+                type="number"
+                value={anioMatriz}
+                onChange={e => setAnioMatriz(parseInt(e.target.value) || new Date().getFullYear())}
+                min={2000} max={2100}
+                className="w-32 px-3 py-2.5 rounded-xl border border-navy/20 text-sm font-body text-navy bg-white focus:outline-none focus:border-orange transition-colors"
+              />
+              <p className="text-xs font-body text-navy/40 mt-1.5">Año al que corresponden los meses detectados en las columnas</p>
             </div>
           )}
 
@@ -424,8 +445,6 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
                 setDosColumnas(siguiente)
                 setColumnaApellido('')
                 if (siguiente) {
-                  // Al activar dos columnas, si la fecha apunta a la misma col que el apellido
-                  // por defecto (cols[1]), la reseteamos para que el usuario elija explícitamente
                   const colApellidoDefault = cols[1] ?? ''
                   if (columnaFecha === colApellidoDefault) {
                     setColumnaFecha(cols[2] ?? cols[1] ?? '')
@@ -438,18 +457,27 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
               </button>
               <span className="text-xs font-body text-navy/60">El nombre y apellido están en columnas separadas</span>
             </div>
-            <ColSelect label="Columna de fecha" value={columnaFecha} onChange={setColumnaFecha} options={cols}
-              optional={tipo === 'asistencias' && formato === 'matriz'} />
-            {(columnaFecha || formato === 'matriz')
-              ? <FormatoFechaSelect value={formatoFecha} onChange={setFormatoFecha} />
-              : <div />
-            }
-            {tipo === 'cobros' && (
+            {!(tipo === 'cobros' && formato === 'matriz') && (
+              <>
+                <ColSelect label="Columna de fecha" value={columnaFecha} onChange={setColumnaFecha} options={cols}
+                  optional={tipo === 'asistencias' && formato === 'matriz'} />
+                {(columnaFecha || formato === 'matriz')
+                  ? <FormatoFechaSelect value={formatoFecha} onChange={setFormatoFecha} />
+                  : <div />
+                }
+              </>
+            )}
+            {tipo === 'cobros' && formato !== 'matriz' && (
               <>
                 <ColSelect label="Columna de monto" value={columnaMonto} onChange={setColumnaMonto} options={cols} />
                 <ColSelect label="Método de pago" value={columnaMetodo} onChange={setColumnaMetodo} options={cols} optional />
                 <ColSelect label="Notas" value={columnaNotas} onChange={setColumnaNotas} options={cols} optional />
               </>
+            )}
+            {tipo === 'cobros' && formato === 'matriz' && (
+              <div className="col-span-2 bg-navy/5 rounded-xl px-4 py-3 text-xs font-body text-navy/60">
+                Las columnas con nombres de meses (Enero, Feb, Mar…) se detectan automáticamente. Cada celda con un valor numérico se importa como un cobro.
+              </div>
             )}
           </div>
 
@@ -482,7 +510,7 @@ export default function ImportarExcel({ tipoInicial }: { tipoInicial?: TipoImpor
               className="px-5 py-3 rounded-xl border border-navy/20 text-navy font-heading font-bold text-sm hover:bg-navy/5 transition-colors">
               ← Atrás
             </button>
-            <button onClick={analizar} disabled={!columnaNombre || loading}
+            <button onClick={analizar} disabled={!columnaNombre || loading || (dosColumnas && !columnaApellido)}
               className="flex-1 py-3 rounded-xl bg-orange text-white font-heading font-bold text-sm disabled:opacity-40 transition-opacity">
               {loading ? `Analizando${files.length > 1 ? ` ${files.length} archivos` : ''}…` : `Analizar${files.length > 1 ? ` (${files.length} archivos)` : ''} →`}
             </button>
