@@ -13,6 +13,7 @@ import {
   getInscriptos,
   inscribirExternoEnClase,
   desinscribirExternoDeClase,
+  desinscribirAlumnoDeClase,
   getAlumnosExternosDisponibles,
 } from './actions'
 
@@ -80,6 +81,19 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
     const r = await getInscriptos(clase.serie_id, clase.excepcion_id, clase.fecha)
     if ('alumnos' in r) setInscriptos({ alumnos: r.alumnos, externos: r.externos })
     setLoadingInscriptos(false)
+  }
+
+  async function handleDesinscribirAlumno(alumnoId: string) {
+    const r = await desinscribirAlumnoDeClase({
+      alumnoId,
+      serieId: clase.serie_id,
+      excepcionId: clase.excepcion_id,
+      fechaOcurrencia: clase.fecha,
+    })
+    if ('ok' in r) {
+      router.refresh()
+      await reloadInscriptos()
+    }
   }
 
   async function handleDesinscribirExterno(reservaExternaId: string) {
@@ -411,17 +425,28 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                 {/* Internal students */}
                 {inscriptos.alumnos.map(a => (
                   <div key={a.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-gray-50 last:border-0">
-                    <p className="text-sm font-body text-navy">{a.nombre_completo}</p>
-                    {a.whatsapp && (
-                      <a
-                        href={`https://wa.me/${a.whatsapp.replace(/\D/g, '')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-body text-green-600 hover:text-green-700 shrink-0"
+                    <p className="text-sm font-body text-navy truncate">{a.nombre_completo}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {a.whatsapp && (
+                        <a
+                          href={`https://wa.me/${a.whatsapp.replace(/\D/g, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-body text-green-600 hover:text-green-700"
+                        >
+                          WhatsApp
+                        </a>
+                      )}
+                      <button
+                        onClick={() => handleDesinscribirAlumno(a.id)}
+                        title="Quitar de la clase"
+                        className="w-6 h-6 flex items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 transition-colors"
                       >
-                        WhatsApp
-                      </a>
-                    )}
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 ))}
 

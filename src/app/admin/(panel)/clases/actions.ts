@@ -465,6 +465,38 @@ export async function inscribirExternoEnClase(params: {
   return { ok: true }
 }
 
+// ─── Desinscribir alumno interno de clase ─────────────────────────────────
+export async function desinscribirAlumnoDeClase(params: {
+  alumnoId: string
+  serieId: string | null
+  excepcionId: string | null
+  fechaOcurrencia: string | null
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  const supabase = createAdminClient()
+
+  let query = supabase
+    .from('clases_reservas')
+    .update({ estado: 'cancelada_alumno' })
+    .eq('alumno_id', params.alumnoId)
+    .eq('gimnasio_id', gimnasioId)
+    .eq('estado', 'confirmada')
+
+  if (params.excepcionId) {
+    query = query.eq('excepcion_id', params.excepcionId)
+  } else if (params.serieId && params.fechaOcurrencia) {
+    query = query.eq('serie_id', params.serieId).eq('fecha_ocurrencia', params.fechaOcurrencia)
+  } else {
+    return { error: 'Parámetros inválidos.' }
+  }
+
+  const { error } = await query
+  if (error) return { error: 'Error al desinscribir el alumno.' }
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
 // ─── Desinscribir alumno externo de clase ─────────────────────────────────
 export async function desinscribirExternoDeClase(reservaExternaId: string): Promise<Result> {
   const { gimnasioId, plan } = await getAdminSession()
