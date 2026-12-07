@@ -116,7 +116,7 @@ export default async function ClasesAlumnoPage() {
   const [
     { data: versiones },
     { data: excepciones },
-    { data: todasReservas },
+    { data: serieReservas },
   ] = await Promise.all([
     adminSupabase
       .from('clases_versiones')
@@ -143,6 +143,22 @@ export default async function ClasesAlumnoPage() {
       .gte('fecha_ocurrencia', hoy)
       .lte('fecha_ocurrencia', hasta),
   ])
+
+  // Exception-based bookings have fecha_ocurrencia IS NULL (per DB constraint) so they are
+  // excluded from the date-range query above. Fetch them separately by exception ID.
+  const excIds = (excepciones ?? []).map((e: { id: string }) => e.id)
+  let excepcionReservas: Array<{ serie_id: string | null; excepcion_id: string | null; fecha_ocurrencia: string | null; alumno_id: string }> = []
+  if (excIds.length > 0) {
+    const { data } = await adminSupabase
+      .from('clases_reservas')
+      .select('serie_id, excepcion_id, fecha_ocurrencia, alumno_id')
+      .eq('gimnasio_id', gym.id)
+      .eq('estado', 'confirmada')
+      .in('excepcion_id', excIds)
+    excepcionReservas = data ?? []
+  }
+
+  const todasReservas = [...(serieReservas ?? []), ...excepcionReservas]
 
   // Build count maps and student's reservation keys
   const cntSerie: Record<string, number> = {}
@@ -193,7 +209,7 @@ export default async function ClasesAlumnoPage() {
       if (esHoy && hora_inicio.slice(0, 5) < ahoraHora) continue
 
       if (ex?.tipo === 'cancelacion') {
-        const confirmadas = cntExcep[ex.id] ?? cntSerie[`${v.serie_id}|${fecha}`] ?? 0
+        const confirmadas = (cntExcep[ex.id] ?? 0) + (cntSerie[`${v.serie_id}|${fecha}`] ?? 0)
         const yaReservada = misReservas.has(`ex:${ex.id}`) || misReservas.has(`s:${v.serie_id}|${fecha}`)
         ocurrencias.push({
           serie_id: v.serie_id,
@@ -218,9 +234,11 @@ export default async function ClasesAlumnoPage() {
         const cupo_maximo = ex?.cupo_maximo ?? v.cupo_maximo
         const instructor = ex?.instructor ?? v.instructor
         const descripcion = ex?.descripcion ?? v.descripcion
-        const confirmadas = ex ? (cntExcep[ex.id] ?? 0) : (cntSerie[`${v.serie_id}|${fecha}`] ?? 0)
+        const confirmadas = ex
+          ? (cntExcep[ex.id] ?? 0) + (cntSerie[`${v.serie_id}|${fecha}`] ?? 0)
+          : (cntSerie[`${v.serie_id}|${fecha}`] ?? 0)
         const yaReservada = ex
-          ? misReservas.has(`ex:${ex.id}`)
+          ? misReservas.has(`ex:${ex.id}`) || misReservas.has(`s:${v.serie_id}|${fecha}`)
           : misReservas.has(`s:${v.serie_id}|${fecha}`)
 
         ocurrencias.push({
