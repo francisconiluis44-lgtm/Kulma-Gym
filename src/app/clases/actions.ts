@@ -45,30 +45,72 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
   const adminSupabase = createAdminClient()
 
   // Cupo físico de la clase (internos + externos)
+  // Exception-based bookings have fecha_ocurrencia IS NULL (per DB constraint), so we can't
+  // filter by fecha_ocurrencia for them — query by excepcion_id directly instead.
   if (params.cupoMaximo > 0) {
-    const { count: internalCount } = await adminSupabase
-      .from('clases_reservas')
-      .select('id', { count: 'exact', head: true })
-      .eq('gimnasio_id', gym.id)
-      .eq('estado', 'confirmada')
-      .eq('fecha_ocurrencia', params.fechaOcurrencia)
-      .eq(
-        params.excepcionId ? 'excepcion_id' : 'serie_id',
-        params.excepcionId ?? params.serieId ?? '',
-      )
+    let ocupadas = 0
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { count: externalCount } = await (adminSupabase as any)
-      .from('clases_reservas_externas')
-      .select('id', { count: 'exact', head: true })
-      .eq('gimnasio_id', gym.id)
-      .eq('fecha_ocurrencia', params.fechaOcurrencia)
-      .eq(
-        params.excepcionId ? 'excepcion_id' : 'serie_id',
-        params.excepcionId ?? params.serieId ?? '',
-      )
+    if (params.excepcionId) {
+      // Bookings made via this exception (excepcion_id NOT NULL, fecha_ocurrencia IS NULL)
+      const { count: c1 } = await adminSupabase
+        .from('clases_reservas')
+        .select('id', { count: 'exact', head: true })
+        .eq('gimnasio_id', gym.id)
+        .eq('estado', 'confirmada')
+        .eq('excepcion_id', params.excepcionId)
 
-    if ((internalCount ?? 0) + (externalCount ?? 0) >= params.cupoMaximo) {
+      // Bookings made via serie before the exception existed (excepcion_id IS NULL)
+      const { count: c2 } = params.serieId
+        ? await adminSupabase
+            .from('clases_reservas')
+            .select('id', { count: 'exact', head: true })
+            .eq('gimnasio_id', gym.id)
+            .eq('estado', 'confirmada')
+            .eq('serie_id', params.serieId)
+            .eq('fecha_ocurrencia', params.fechaOcurrencia)
+            .is('excepcion_id', null)
+        : { count: 0 }
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { count: e1 } = await (adminSupabase as any)
+        .from('clases_reservas_externas')
+        .select('id', { count: 'exact', head: true })
+        .eq('gimnasio_id', gym.id)
+        .eq('excepcion_id', params.excepcionId)
+
+      const { count: e2 } = params.serieId
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ? await (adminSupabase as any)
+            .from('clases_reservas_externas')
+            .select('id', { count: 'exact', head: true })
+            .eq('gimnasio_id', gym.id)
+            .eq('serie_id', params.serieId)
+            .eq('fecha_ocurrencia', params.fechaOcurrencia)
+            .is('excepcion_id', null)
+        : { count: 0 }
+
+      ocupadas = (c1 ?? 0) + (c2 ?? 0) + (e1 ?? 0) + (e2 ?? 0)
+    } else {
+      const { count: internalCount } = await adminSupabase
+        .from('clases_reservas')
+        .select('id', { count: 'exact', head: true })
+        .eq('gimnasio_id', gym.id)
+        .eq('estado', 'confirmada')
+        .eq('fecha_ocurrencia', params.fechaOcurrencia)
+        .eq('serie_id', params.serieId ?? '')
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { count: externalCount } = await (adminSupabase as any)
+        .from('clases_reservas_externas')
+        .select('id', { count: 'exact', head: true })
+        .eq('gimnasio_id', gym.id)
+        .eq('fecha_ocurrencia', params.fechaOcurrencia)
+        .eq('serie_id', params.serieId ?? '')
+
+      ocupadas = (internalCount ?? 0) + (externalCount ?? 0)
+    }
+
+    if (ocupadas >= params.cupoMaximo) {
       return { error: 'No hay cupo disponible.' }
     }
   }
@@ -89,7 +131,8 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
 
   // TABA: máximo una clase por día
   if (gym.slug === 'taba') {
-    const { count: clasesHoy } = await adminSupabase
+    // Count serie-based bookings for this date
+    const { count: serieHoy } = await adminSupabase
       .from('clases_reservas')
       .select('id', { count: 'exact', head: true })
       .eq('alumno_id', user.id)
@@ -97,7 +140,26 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
       .in('estado', ['confirmada', 'asistida', 'ausente'])
       .eq('fecha_ocurrencia', params.fechaOcurrencia)
 
-    if ((clasesHoy ?? 0) >= 1) {
+    // Count exception-based bookings for this date (fetch exception IDs for the date first)
+    let excepcionHoy = 0
+    const { data: excHoy } = await adminSupabase
+      .from('clases_excepciones')
+      .select('id')
+      .eq('gimnasio_id', gym.id)
+      .eq('fecha', params.fechaOcurrencia)
+      .neq('tipo', 'cancelacion')
+    if (excHoy && excHoy.length > 0) {
+      const { count: ec } = await adminSupabase
+        .from('clases_reservas')
+        .select('id', { count: 'exact', head: true })
+        .eq('alumno_id', user.id)
+        .eq('gimnasio_id', gym.id)
+        .in('estado', ['confirmada', 'asistida', 'ausente'])
+        .in('excepcion_id', excHoy.map((e: { id: string }) => e.id))
+      excepcionHoy = ec ?? 0
+    }
+
+    if ((serieHoy ?? 0) + excepcionHoy >= 1) {
       return { error: 'Ya tenés un turno reservado para ese día.' }
     }
   }
@@ -162,36 +224,58 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
   }
 
   // Intentar reactivar una reserva cancelada previamente
-  let reactivateQuery = adminSupabase
-    .from('clases_reservas')
-    .update({ estado: 'confirmada' })
-    .eq('alumno_id', user.id)
-    .eq('gimnasio_id', gym.id)
-    .eq('fecha_ocurrencia', params.fechaOcurrencia)
-    .eq('estado', 'cancelada_alumno')
+  if (params.excepcionId) {
+    // Try reactivate via exception_id (booking made after exception existed)
+    const { data: d1, error: e1 } = await adminSupabase
+      .from('clases_reservas')
+      .update({ estado: 'confirmada' })
+      .eq('alumno_id', user.id)
+      .eq('gimnasio_id', gym.id)
+      .eq('excepcion_id', params.excepcionId)
+      .eq('estado', 'cancelada_alumno')
+      .select('id')
+    if (e1) return { error: 'Error al reservar. Intentá de nuevo.' }
+    if (d1 && d1.length > 0) { revalidatePath('/clases'); return { ok: true } }
 
-  reactivateQuery = params.excepcionId
-    ? reactivateQuery.eq('excepcion_id', params.excepcionId)
-    : reactivateQuery.eq('serie_id', params.serieId ?? '')
-
-  const { data: reactivadas, error: reactivateError } = await reactivateQuery.select('id')
-
-  if (reactivateError) return { error: 'Error al reservar. Intentá de nuevo.' }
-
-  if (reactivadas && reactivadas.length > 0) {
-    revalidatePath('/clases')
-    return { ok: true }
+    // Try reactivate via serie (booking made before exception existed)
+    if (params.serieId) {
+      const { data: d2, error: e2 } = await adminSupabase
+        .from('clases_reservas')
+        .update({ estado: 'confirmada' })
+        .eq('alumno_id', user.id)
+        .eq('gimnasio_id', gym.id)
+        .eq('serie_id', params.serieId)
+        .eq('fecha_ocurrencia', params.fechaOcurrencia)
+        .is('excepcion_id', null)
+        .eq('estado', 'cancelada_alumno')
+        .select('id')
+      if (e2) return { error: 'Error al reservar. Intentá de nuevo.' }
+      if (d2 && d2.length > 0) { revalidatePath('/clases'); return { ok: true } }
+    }
+  } else {
+    const { data: reactivadas, error: reactivateError } = await adminSupabase
+      .from('clases_reservas')
+      .update({ estado: 'confirmada' })
+      .eq('alumno_id', user.id)
+      .eq('gimnasio_id', gym.id)
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq('serie_id', params.serieId ?? '')
+      .eq('estado', 'cancelada_alumno')
+      .select('id')
+    if (reactivateError) return { error: 'Error al reservar. Intentá de nuevo.' }
+    if (reactivadas && reactivadas.length > 0) { revalidatePath('/clases'); return { ok: true } }
   }
 
-  // Si no había reserva cancelada, insertar nueva
+  // Sin reserva cancelada previa — insertar nueva.
+  // DB constraint: excepcion_id IS NOT NULL → serie_id/fecha_ocurrencia deben ser null.
   const { error } = await adminSupabase
     .from('clases_reservas')
     .insert({
       gimnasio_id: gym.id,
-      serie_id: params.serieId,
+      serie_id: params.excepcionId ? null : params.serieId,
       excepcion_id: params.excepcionId,
       alumno_id: user.id,
-      fecha_ocurrencia: params.fechaOcurrencia,
+      fecha_ocurrencia: params.excepcionId ? null : params.fechaOcurrencia,
       estado: 'confirmada',
     })
 
@@ -230,26 +314,49 @@ export async function cancelarReserva(params: CancelarParams): Promise<{ ok: tru
   }
   const adminSupabase = createAdminClient()
 
-  let findQuery = adminSupabase
-    .from('clases_reservas')
-    .select('id')
-    .eq('alumno_id', user.id)
-    .eq('gimnasio_id', gym.id)
-    .eq('estado', 'confirmada')
-    .eq('fecha_ocurrencia', params.fechaOcurrencia)
+  let ids: string[] = []
 
   if (params.excepcionId) {
-    findQuery = findQuery.eq('excepcion_id', params.excepcionId)
+    // Find booking via exception_id (booking made after exception existed)
+    const { data: r1, error: e1 } = await adminSupabase
+      .from('clases_reservas')
+      .select('id')
+      .eq('alumno_id', user.id)
+      .eq('gimnasio_id', gym.id)
+      .eq('estado', 'confirmada')
+      .eq('excepcion_id', params.excepcionId)
+    if (e1) return { error: e1.message }
+    ids = (r1 ?? []).map((r: { id: string }) => r.id)
+
+    // If not found, also look for serie-based booking (made before exception existed)
+    if (ids.length === 0 && params.serieId) {
+      const { data: r2, error: e2 } = await adminSupabase
+        .from('clases_reservas')
+        .select('id')
+        .eq('alumno_id', user.id)
+        .eq('gimnasio_id', gym.id)
+        .eq('estado', 'confirmada')
+        .eq('serie_id', params.serieId)
+        .eq('fecha_ocurrencia', params.fechaOcurrencia)
+        .is('excepcion_id', null)
+      if (e2) return { error: e2.message }
+      ids = (r2 ?? []).map((r: { id: string }) => r.id)
+    }
   } else {
-    findQuery = findQuery.eq('serie_id', params.serieId!)
+    const { data: rows, error: findError } = await adminSupabase
+      .from('clases_reservas')
+      .select('id')
+      .eq('alumno_id', user.id)
+      .eq('gimnasio_id', gym.id)
+      .eq('estado', 'confirmada')
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq('serie_id', params.serieId!)
+    if (findError) return { error: findError.message }
+    ids = (rows ?? []).map((r: { id: string }) => r.id)
   }
 
-  const { data: rows, error: findError } = await findQuery
+  if (ids.length === 0) return { error: 'Reserva no encontrada.' }
 
-  if (findError) return { error: findError.message }
-  if (!rows || rows.length === 0) return { error: 'Reserva no encontrada.' }
-
-  const ids = rows.map(r => r.id)
   const { error: updateError } = await adminSupabase
     .from('clases_reservas')
     .update({ estado: 'cancelada_alumno' })
