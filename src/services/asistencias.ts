@@ -302,17 +302,17 @@ export async function getAlumnosSinAsistenciaPorRango(
   const hoy = hoyAR()
 
   const [
-    { data: alumnosActivos },
+    { data: todosAlumnos },
     { data: asistenciasRango },
     asistenciasAnteriorRaw,
-    { data: extActivos },
+    { data: todosExternos },
     { data: asistExtRango },
     asistExtAnteriorRaw,
   ] = await Promise.all([
     supabase.from('alumnos')
-      .select('id, nombre_completo')
+      .select('id, nombre_completo, fecha_vencimiento')
       .eq('gimnasio_id', gimnasioId)
-      .gte('fecha_vencimiento', hoy),
+      .neq('archivado', true),
     supabase.from('asistencias')
       .select('alumno_id')
       .eq('gimnasio_id', gimnasioId)
@@ -328,9 +328,8 @@ export async function getAlumnosSinAsistenciaPorRango(
           .limit(50000)
       : Promise.resolve({ data: null }),
     supabase.from('alumnos_externos')
-      .select('id, nombre_completo')
+      .select('id, nombre_completo, fecha_vencimiento')
       .eq('gimnasio_id', gimnasioId)
-      .gte('fecha_vencimiento', hoy)
       .is('alumno_id', null),
     supabase.from('asistencias_externas')
       .select('alumno_externo_id')
@@ -358,39 +357,44 @@ export async function getAlumnosSinAsistenciaPorRango(
     ? new Set(asistExtAnteriorRaw.data.map((a: { alumno_externo_id: string }) => a.alumno_externo_id))
     : null
 
-  const noAsistieronReg = (alumnosActivos ?? []).filter(a => !asistieronEnRango.has(a.id))
-  const noAsistieronExt = (extActivos ?? []).filter(a => !asistExtEnRango.has(a.id))
+  const noAsistieronReg = (todosAlumnos ?? []).filter(a => !asistieronEnRango.has(a.id))
+  const noAsistieronExt = (todosExternos ?? []).filter(a => !asistExtEnRango.has(a.id))
 
-  const totalActivos = (alumnosActivos?.length ?? 0) + (extActivos?.length ?? 0)
+  const totalAlumnos = (todosAlumnos?.length ?? 0) + (todosExternos?.length ?? 0)
   const totalSinAsistir = noAsistieronReg.length + noAsistieronExt.length
 
+  function estadoMemb(fechaVenc: string | null) {
+    if (!fechaVenc) return 'sin fecha'
+    return fechaVenc >= hoy ? 'activa' : 'vencida'
+  }
+
   if (asistieronEnAnterior && asistExtEnAnterior) {
-    const dejRegNames = noAsistieronReg.filter(a => asistieronEnAnterior!.has(a.id)).map(a => a.nombre_completo)
-    const dejExtNames = noAsistieronExt.filter(a => asistExtEnAnterior!.has(a.id)).map(a => a.nombre_completo)
-    const ausRegNames = noAsistieronReg.filter(a => !asistieronEnAnterior!.has(a.id)).map(a => a.nombre_completo)
-    const ausExtNames = noAsistieronExt.filter(a => !asistExtEnAnterior!.has(a.id)).map(a => a.nombre_completo)
+    const dejReg = noAsistieronReg.filter(a => asistieronEnAnterior!.has(a.id)).map(a => ({ nombre: a.nombre_completo, membresia: estadoMemb(a.fecha_vencimiento) }))
+    const dejExt = noAsistieronExt.filter(a => asistExtEnAnterior!.has(a.id)).map(a => ({ nombre: a.nombre_completo, membresia: estadoMemb(a.fecha_vencimiento) }))
+    const ausReg = noAsistieronReg.filter(a => !asistieronEnAnterior!.has(a.id)).map(a => ({ nombre: a.nombre_completo, membresia: estadoMemb(a.fecha_vencimiento) }))
+    const ausExt = noAsistieronExt.filter(a => !asistExtEnAnterior!.has(a.id)).map(a => ({ nombre: a.nombre_completo, membresia: estadoMemb(a.fecha_vencimiento) }))
 
     return {
       desde,
       hasta,
       periodoAnterior: { desde: desdeAnterior, hasta: hastaAnterior },
-      totalActivos,
+      totalAlumnos,
       totalSinAsistirEnRango: totalSinAsistir,
       dejaronDeVenir: {
         descripcion: 'Asistieron en el período anterior pero NO en el período principal',
-        total: dejRegNames.length + dejExtNames.length,
-        totalRegistrados: dejRegNames.length,
-        totalExternos: dejExtNames.length,
-        registrados: dejRegNames.slice(0, 50),
-        externos: dejExtNames.slice(0, 50),
+        total: dejReg.length + dejExt.length,
+        totalRegistrados: dejReg.length,
+        totalExternos: dejExt.length,
+        registrados: dejReg.slice(0, 50),
+        externos: dejExt.slice(0, 50),
       },
       ausentesEnAmbos: {
         descripcion: 'No asistieron en ninguno de los dos períodos',
-        total: ausRegNames.length + ausExtNames.length,
-        totalRegistrados: ausRegNames.length,
-        totalExternos: ausExtNames.length,
-        registrados: ausRegNames.slice(0, 50),
-        externos: ausExtNames.slice(0, 50),
+        total: ausReg.length + ausExt.length,
+        totalRegistrados: ausReg.length,
+        totalExternos: ausExt.length,
+        registrados: ausReg.slice(0, 50),
+        externos: ausExt.slice(0, 50),
       },
     }
   }
@@ -398,12 +402,12 @@ export async function getAlumnosSinAsistenciaPorRango(
   return {
     desde,
     hasta,
-    totalActivos,
+    totalAlumnos,
     totalSinAsistir,
     registradosSinAsistir: noAsistieronReg.length,
     externosSinAsistir: noAsistieronExt.length,
-    registrados: noAsistieronReg.map(a => a.nombre_completo).slice(0, 50),
-    externos: noAsistieronExt.map(a => a.nombre_completo).slice(0, 50),
+    registrados: noAsistieronReg.map(a => ({ nombre: a.nombre_completo, membresia: estadoMemb(a.fecha_vencimiento) })).slice(0, 50),
+    externos: noAsistieronExt.map(a => ({ nombre: a.nombre_completo, membresia: estadoMemb(a.fecha_vencimiento) })).slice(0, 50),
   }
 }
 

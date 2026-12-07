@@ -140,7 +140,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'alumnos_sin_asistencia_rango',
-    description: 'Lista alumnos con membresía activa que no asistieron en un rango de fechas. Opcionalmente compara con el período anterior para saber si asistieron esa semana. Usá esta herramienta para preguntas como "¿quién no vino esta semana?", "¿quién faltó esta semana pero sí vino la semana pasada?", "¿quiénes no asistieron del lunes al viernes?".',
+    description: 'Lista todos los alumnos (con y sin membresía activa) que no asistieron en un rango de fechas. Incluye alumnos con cuenta y alumnos sin cuenta cargados manualmente. Cada alumno incluye su estado de membresía (activa, vencida o sin fecha). Opcionalmente compara con el período anterior para saber si asistieron esa semana. Usá esta herramienta para preguntas como "¿quién no vino esta semana?", "¿quién faltó esta semana pero sí vino la semana pasada?", "¿quiénes no asistieron del lunes al viernes?".',
     input_schema: {
       type: 'object' as const,
       properties: {
