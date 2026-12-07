@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getGymContext } from '@/lib/gym-context'
-import { extraerFilas, extraerFilasCobros, matchearFilas, matchearFilasCobros, MappingImport } from '@/services/importar'
+import { extraerFilas, extraerFilasCobros, extraerFilasCobrosMatriz, matchearFilas, matchearFilasCobros, MappingImport } from '@/services/importar'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,7 +50,9 @@ export async function POST(req: NextRequest) {
 
   try {
     if (mapping.tipo === 'cobros') {
-      const filas = extraerFilasCobros(buffer, mapping)
+      const filas = mapping.formato === 'matriz'
+        ? extraerFilasCobrosMatriz(buffer, mapping)
+        : extraerFilasCobros(buffer, mapping)
       if (!filas.length) return NextResponse.json({ error: 'No se encontraron filas válidas con el mapeo indicado.' }, { status: 400 })
       const matches = await matchearFilasCobros(filas, gimnasioId)
       return NextResponse.json({ matches, catalogo })

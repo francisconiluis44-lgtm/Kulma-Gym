@@ -75,25 +75,36 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Group nuevos by name to avoid creating duplicate students (e.g. matrix import)
+    const nuevosAgrupados = new Map<string, ResultadoMatchCobro[]>()
     for (const nuevo of nuevos) {
-      const monto = nuevo.monto
-      if (monto === null || monto === undefined) { duplicadosOmitidos++; continue }
+      const existing = nuevosAgrupados.get(nuevo.nombreNormalizado)
+      if (existing) existing.push(nuevo)
+      else nuevosAgrupados.set(nuevo.nombreNormalizado, [nuevo])
+    }
+    for (const grupo of nuevosAgrupados.values()) {
+      const primer = grupo[0]
       const { data: ext, error: errCreate } = await adminSupabase
         .from('alumnos_externos')
-        .insert({ gimnasio_id: gimnasioId, nombre_completo: nuevo.nombre })
+        .insert({ gimnasio_id: gimnasioId, nombre_completo: primer.nombre })
         .select('id')
         .single()
       if (errCreate || !ext) continue
       alumnosCreados++
-      const { error } = await adminSupabase.from('cobros_externos').insert({
-        alumno_externo_id: ext.id,
-        gimnasio_id: gimnasioId,
-        monto,
-        fecha: nuevo.fecha ?? new Date().toISOString().slice(0, 10),
-        metodo: nuevo.metodo || 'efectivo',
-        notas: nuevo.notas || null,
-      })
-      if (!error) cobrosImportados++
+      for (const nuevo of grupo) {
+        const monto = nuevo.monto
+        if (monto === null || monto === undefined) { duplicadosOmitidos++; continue }
+        const { error } = await adminSupabase.from('cobros_externos').insert({
+          alumno_externo_id: ext.id,
+          gimnasio_id: gimnasioId,
+          monto,
+          fecha: nuevo.fecha ?? new Date().toISOString().slice(0, 10),
+          metodo: nuevo.metodo || 'efectivo',
+          notas: nuevo.notas || null,
+        })
+        if (!error) cobrosImportados++
+        else duplicadosOmitidos++
+      }
     }
 
     return NextResponse.json({ asistenciasImportadas, cobrosImportados, alumnosCreados, aliasGuardados, duplicadosOmitidos })

@@ -16,6 +16,7 @@ export interface MappingImport {
   columnaMetodo?: string
   columnaNotas?: string
   formatoFecha?: FormatoFecha
+  anioMatriz?: number
 }
 
 export interface FilaParseada {
@@ -387,4 +388,70 @@ export async function matchearFilasCobros(filas: FilaParseadaCobro[], gimnasioId
     ...fila,
     ...matchearNombre(fila.nombreNormalizado, regNorm, extNorm, aliasMap),
   }))
+}
+
+// ─── Importación de cobros en formato matriz (alumnos × meses) ───────────────
+
+const MESES_MAP: Record<string, number> = {
+  enero: 1, ene: 1, jan: 1, january: 1,
+  febrero: 2, feb: 2, february: 2,
+  marzo: 3, mar: 3, march: 3,
+  abril: 4, abr: 4, apr: 4, april: 4,
+  mayo: 5, may: 5,
+  junio: 6, jun: 6, june: 6,
+  julio: 7, jul: 7, july: 7,
+  agosto: 8, ago: 8, aug: 8, august: 8,
+  septiembre: 9, sep: 9, sept: 9, september: 9,
+  octubre: 10, oct: 10, october: 10,
+  noviembre: 11, nov: 11, november: 11,
+  diciembre: 12, dic: 12, dec: 12, december: 12,
+}
+
+function detectarMesHeader(header: string): number | null {
+  const h = header.toLowerCase().trim().replace(/\./g, '').replace(/[^a-z]/g, '')
+  return MESES_MAP[h] ?? null
+}
+
+export function extraerFilasCobrosMatriz(buffer: ArrayBuffer, mapping: MappingImport): FilaParseadaCobro[] {
+  const wb = XLSX.read(buffer, { type: 'array', cellDates: false })
+  const ws = wb.Sheets[mapping.hoja]
+  if (!ws) return []
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
+  if (rows.length < 2) return []
+
+  const headers = (rows[0] as unknown[]).map(h => String(h ?? '').trim())
+  const idxNombre = headers.indexOf(mapping.columnaNombre)
+  if (idxNombre === -1) return []
+  const idxApellido = mapping.columnaApellido ? headers.indexOf(mapping.columnaApellido) : -1
+
+  const anio = mapping.anioMatriz ?? new Date().getFullYear()
+
+  const mesesCols: Array<{ idx: number; mes: number }> = []
+  for (let i = 0; i < headers.length; i++) {
+    if (i === idxNombre || i === idxApellido) continue
+    const mes = detectarMesHeader(headers[i])
+    if (mes !== null) mesesCols.push({ idx: i, mes })
+  }
+
+  const result: FilaParseadaCobro[] = []
+  for (const row of rows.slice(1) as unknown[][]) {
+    const parte1 = String(row[idxNombre] ?? '').trim()
+    if (!parte1) continue
+    const parte2 = idxApellido !== -1 ? String(row[idxApellido] ?? '').trim() : ''
+    const nombre = parte2 ? `${parte1} ${parte2}` : parte1
+
+    for (const { idx, mes } of mesesCols) {
+      const monto = valorAMonto(row[idx])
+      if (monto === null || monto <= 0) continue
+      result.push({
+        nombre,
+        nombreNormalizado: normalizarNombre(nombre),
+        fecha: `${anio}-${String(mes).padStart(2, '0')}-01`,
+        monto,
+        metodo: 'efectivo',
+        notas: mapping.hoja,
+      })
+    }
+  }
+  return result
 }
