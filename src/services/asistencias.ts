@@ -311,8 +311,7 @@ export async function getAlumnosSinAsistenciaPorRango(
   ] = await Promise.all([
     supabase.from('alumnos')
       .select('id, nombre_completo, fecha_vencimiento')
-      .eq('gimnasio_id', gimnasioId)
-      .neq('archivado', true),
+      .eq('gimnasio_id', gimnasioId),
     supabase.from('asistencias')
       .select('alumno_id')
       .eq('gimnasio_id', gimnasioId)
