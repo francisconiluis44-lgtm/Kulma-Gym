@@ -73,7 +73,7 @@ Opcionales (sabores sin foto propia): Whey Star Doypack Cookies and Cream, Colá
 
 ## Mejoras de la web (comparando con PGM Pergamino, competencia directa)
 - [x] Tildes en categorías: Proteína, Colágeno, Aminoácidos (links sin cambios)
-- [~] Textos de páginas listos en textos-paginas-tienda.md -> el dueño los pega en el panel (Páginas)
+- [x] Páginas creadas y en el menú principal: Cómo comprar, Preguntas frecuentes, Envíos retiros y cambios, Quiénes somos
 - [ ] Corregir "TRANFERENCIA" en el cartel de la portada (editor de diseño, lo hace el dueño)
 - [ ] Destacados de la portada: mostrar solo productos con stock (panel)
 - [ ] Combos (Whey + Creatina, etc.) y packs (Creatina x2/x3) como hace PGM
