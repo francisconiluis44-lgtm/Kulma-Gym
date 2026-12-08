@@ -2,7 +2,7 @@
 
 Para pegarlos: en el panel de Tienda Nube, **Tienda online → Páginas → Agregar página**. Copiá el título y el texto de cada una.
 
-Lo que está entre [corchetes] lo tenés que completar o confirmar vos.
+Todos los datos ya están confirmados.
 
 ---
 
@@ -33,7 +33,7 @@ Lo que está entre [corchetes] lo tenés que completar o confirmar vos.
 Sí. Trabajamos solo con marcas reconocidas: Star Nutrition, ENA, Gold Nutrition, Xtrenght, Generation Fit, entre otras.
 
 **¿Puedo retirar mi compra?**
-Sí, sin costo, en nuestro gimnasio: España 19, Pergamino. Horario: [lunes a viernes de 6 a 22 hs].
+Sí, sin costo, en nuestro gimnasio: España 19, Pergamino. Horario: lunes a viernes de 6 a 22 hs y sábados de 10 a 13 hs.
 
 **¿Hacen envíos?**
 Sí, a todo el país con Correo Argentino y Andreani.
@@ -62,7 +62,7 @@ Escribinos y te asesoramos según tu objetivo y tu entrenamiento.
 **Título:** Envíos, retiros y cambios
 
 ### Retiro en el gimnasio
-Gratis, en España 19, Pergamino. Horario: [lunes a viernes de 6 a 22 hs].
+Gratis, en España 19, Pergamino. Horario: lunes a viernes de 6 a 22 hs y sábados de 10 a 13 hs.
 Para retirar, presentá tu número de compra.
 
 ### Envíos a todo el país
@@ -70,7 +70,7 @@ Enviamos con **Correo Argentino** y **Andreani**, a domicilio o a sucursal. El c
 - **A sucursal:** GRATIS en compras desde $150.000.
 - **A domicilio:** GRATIS en compras desde $270.000.
 
-Despachamos tu pedido dentro de las [48 hs hábiles] desde que se acredita el pago, y te enviamos el número de seguimiento.
+Despachamos tu pedido dentro de las 48 hs hábiles desde que se acredita el pago, y te enviamos el número de seguimiento.
 
 ### Productos a pedido
 Si un producto no tiene stock, escribinos por WhatsApp: en 5 a 15 días te lo conseguimos.
