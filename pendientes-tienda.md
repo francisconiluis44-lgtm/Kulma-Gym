@@ -74,7 +74,7 @@ Opcionales (sabores sin foto propia): Whey Star Doypack Cookies and Cream, Colá
 ## Mejoras de la web (comparando con PGM Pergamino, competencia directa)
 - [x] Tildes en categorías: Proteína, Colágeno, Aminoácidos (links sin cambios)
 - [x] Páginas creadas y en el menú principal: Cómo comprar, Preguntas frecuentes, Envíos retiros y cambios, Quiénes somos
-- [ ] Corregir "TRANFERENCIA" en el cartel de la portada (editor de diseño, lo hace el dueño)
+- [x] Corregido "TRANSFERENCIA" en la portada
 - [ ] Destacados de la portada: mostrar solo productos con stock (panel)
 - [ ] Combos (Whey + Creatina, etc.) y packs (Creatina x2/x3) como hace PGM
 - [ ] Revisar precio Whey Star Doypack: PGM $83.890 web / $75.501 transf (Kulma $86.700 / $78.030)
