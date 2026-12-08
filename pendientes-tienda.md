@@ -70,3 +70,13 @@ Opcionales (sabores sin foto propia): Whey Star Doypack Cookies and Cream, Colá
 - Costos conocidos: Xtrenght 2lb $56.000 · Star Doypack 2lb $69.000 · Gold 2lb $58.000 · Optimum 300g $19.000
 - Precios MercadoLibre (2lb): Xtrenght $82.000 · Gold $85.000 · Star $84.000
 - Regla: cuando suba precios en el gimnasio, avisar para subir la web (web = gimnasio / 0,9)
+
+## Mejoras de la web (comparando con PGM Pergamino, competencia directa)
+- [x] Tildes en categorías: Proteína, Colágeno, Aminoácidos (links sin cambios)
+- [~] Textos de páginas listos en textos-paginas-tienda.md -> el dueño los pega en el panel (Páginas)
+- [ ] Corregir "TRANFERENCIA" en el cartel de la portada (editor de diseño, lo hace el dueño)
+- [ ] Destacados de la portada: mostrar solo productos con stock (panel)
+- [ ] Combos (Whey + Creatina, etc.) y packs (Creatina x2/x3) como hace PGM
+- [ ] Revisar precio Whey Star Doypack: PGM $83.890 web / $75.501 transf (Kulma $86.700 / $78.030)
+- [ ] Evaluar 3 cuotas sin interés (tiene comisión)
+- Todo el stock se puso en 0 (dic 2026); se recarga de a poco
