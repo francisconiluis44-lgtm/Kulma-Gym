@@ -12,6 +12,86 @@ export const dynamic = 'force-dynamic'
 
 type OcurrenciaAlumno = ClaseOcurrencia & { yaReservada: boolean }
 
+// Fullbody: auto-renew turno fijo reservations that expired (ran out of 8-week window)
+async function renovarTurnoFijosExpirados(
+  adminSupabase: ReturnType<typeof createAdminClient>,
+  gimnasioId: string,
+  alumnoId: string,
+  hoy: string,
+): Promise<void> {
+  // Find serie_ids where this student had es_turno_fijo=true reservations in the past
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: pasadoFijo } = await (adminSupabase.from('clases_reservas') as any)
+    .select('serie_id')
+    .eq('alumno_id', alumnoId)
+    .eq('gimnasio_id', gimnasioId)
+    .eq('es_turno_fijo', true)
+    .lt('fecha_ocurrencia', hoy)
+
+  if (!pasadoFijo?.length) return
+
+  const seriesConFijo: string[] = [...new Set<string>(
+    (pasadoFijo as { serie_id: string }[]).map(r => r.serie_id).filter(Boolean)
+  )]
+  if (!seriesConFijo.length) return
+
+  // Check which of those have NO future reservations at all (intentional stops have cancelada_alumno rows)
+  const { data: futuro } = await adminSupabase
+    .from('clases_reservas')
+    .select('serie_id')
+    .eq('alumno_id', alumnoId)
+    .eq('gimnasio_id', gimnasioId)
+    .in('serie_id', seriesConFijo as never[])
+    .gte('fecha_ocurrencia', hoy)
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const seriesConFuturoArr: string[] = (futuro ?? []).map((r: any) => r.serie_id as string | null).filter(Boolean) as string[]
+  const seriesConFuturo = new Set<string>(seriesConFuturoArr)
+  const seriesExpiradas = seriesConFijo.filter(s => !seriesConFuturo.has(s))
+  if (!seriesExpiradas.length) return
+
+  for (const serieId of seriesExpiradas) {
+    // Get the most recent past turno_fijo reservation to infer the weekly cadence
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: lastRows } = await (adminSupabase.from('clases_reservas') as any)
+      .select('fecha_ocurrencia')
+      .eq('alumno_id', alumnoId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('serie_id', serieId)
+      .eq('es_turno_fijo', true)
+      .lt('fecha_ocurrencia', hoy)
+      .order('fecha_ocurrencia', { ascending: false })
+      .limit(1)
+
+    const lastFecha: string | null = (lastRows as { fecha_ocurrencia: string }[] | null)?.[0]?.fecha_ocurrencia ?? null
+    if (!lastFecha) continue
+
+    // Find the next occurrence on the same day of week, starting from today
+    let nextFecha = lastFecha
+    while (nextFecha < hoy) {
+      nextFecha = addDays(nextFecha, 7)
+    }
+
+    // Create next 8 weekly occurrences
+    const fechasFuturas = Array.from({ length: 8 }, (_, i) => addDays(nextFecha, i * 7))
+    const toInsert = fechasFuturas.map(fecha => ({
+      gimnasio_id: gimnasioId,
+      serie_id: serieId,
+      alumno_id: alumnoId,
+      fecha_ocurrencia: fecha,
+      estado: 'confirmada',
+      es_turno_fijo: true,
+    }))
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (adminSupabase.from('clases_reservas') as any).insert(toInsert)
+    // 23505 = unique violation (reservation already exists for that date) — safe to ignore
+    if (error && error.code !== '23505') {
+      console.error('Auto-renew turno fijo error:', error.message)
+    }
+  }
+}
+
 // Monday of the ISO week containing dateStr
 function getMondayOf(dateStr: string): string {
   const dow = getISODow(dateStr) // 1=Lun … 7=Dom
@@ -111,6 +191,11 @@ export default async function ClasesAlumnoPage() {
     quotaInfo = { tipo: 'semana', limite: cuotaSemana, usadasActual: usadasPorSemana[mondayHoy] ?? 0, usadasPorSemana }
   } else if (cuotaMes !== null) {
     quotaInfo = { tipo: 'mes', limite: cuotaMes, usadasActual: clasesUsadasMes }
+  }
+
+  // Fullbody: auto-renew turno fijo reservations that expired after 8 weeks
+  if (gym.slug === 'fullbody' && alumno) {
+    await renovarTurnoFijosExpirados(adminSupabase, gym.id, alumno.id, hoy)
   }
 
   const [
