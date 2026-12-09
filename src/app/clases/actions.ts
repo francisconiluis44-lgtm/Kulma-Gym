@@ -381,7 +381,7 @@ export async function marcarTurnoFijo(params: {
 
   const adminSupabase = createAdminClient()
 
-  const fechasFuturas = Array.from({ length: 8 }, (_, i) =>
+  const fechasFuturas = Array.from({ length: 52 }, (_, i) =>
     addDays(params.fechaOcurrencia, (i + 1) * 7)
   )
 
@@ -399,19 +399,19 @@ export async function marcarTurnoFijo(params: {
     if (r.fecha_ocurrencia) existingMap.set(r.fecha_ocurrencia, r.estado)
   }
 
-  // Reactivar canceladas
+  // Reactivar canceladas y marcarlas como turno fijo
   const toReactivate = fechasFuturas.filter(f => existingMap.get(f) === 'cancelada_alumno')
   if (toReactivate.length > 0) {
-    await adminSupabase
-      .from('clases_reservas')
-      .update({ estado: 'confirmada' })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (adminSupabase.from('clases_reservas') as any)
+      .update({ estado: 'confirmada', es_turno_fijo: true })
       .eq('alumno_id', user.id)
       .eq('serie_id', params.serieId)
       .eq('gimnasio_id', gym.id)
       .in('fecha_ocurrencia', toReactivate)
   }
 
-  // Insertar fechas nuevas
+  // Insertar fechas nuevas con marca de turno fijo
   const toInsert = fechasFuturas
     .filter(f => !existingMap.has(f))
     .map(fecha => ({
@@ -421,12 +421,12 @@ export async function marcarTurnoFijo(params: {
       alumno_id: user.id,
       fecha_ocurrencia: fecha,
       estado: 'confirmada',
+      es_turno_fijo: true,
     }))
 
   if (toInsert.length > 0) {
-    const { error } = await adminSupabase
-      .from('clases_reservas')
-      .insert(toInsert)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (adminSupabase.from('clases_reservas') as any).insert(toInsert)
     if (error && error.code !== '23505') {
       return { error: 'Error al marcar turno fijo.' }
     }
