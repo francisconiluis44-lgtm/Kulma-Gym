@@ -517,92 +517,136 @@ export async function desinscribirExternoDeClase(reservaExternaId: string): Prom
 
 // ─── Asistencia manual post-clase ─────────────────────────────────────────
 
-export async function getAsistenciasExternasDeClase(fecha: string): Promise<
-  { asistentes: { id: string; alumno_externo_id: string; nombre_completo: string }[] } | Err
+export async function getAsistenciasDeClase(fecha: string): Promise<
+  { asistentes: { id: string; tipo: 'interno' | 'externo'; nombre_completo: string }[] } | Err
 > {
   const { gimnasioId, plan } = await getAdminSession()
   if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
   const supabase = createAdminClient()
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any)
-    .from('asistencias_externas')
-    .select('id, alumno_externo_id, alumnos_externos!inner(nombre_completo)')
-    .eq('gimnasio_id', gimnasioId)
-    .eq('fecha', fecha)
+  const [internasRes, externasRes] = await Promise.all([
+    supabase
+      .from('asistencias')
+      .select('id, alumno_id, alumnos!inner(nombre_completo)')
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha', fecha) as any,
+    (supabase as any)
+      .from('asistencias_externas')
+      .select('id, alumno_externo_id, alumnos_externos!inner(nombre_completo)')
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha', fecha),
+  ])
 
-  if (error) return { error: 'Error al cargar asistencias.' }
+  if (internasRes.error || externasRes.error) return { error: 'Error al cargar asistencias.' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const internos = ((internasRes.data ?? []) as any[]).map((a: any) => ({
+    id: a.id as string,
+    tipo: 'interno' as const,
+    nombre_completo: (a.alumnos?.nombre_completo ?? 'Desconocido') as string,
+  }))
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const externos = ((externasRes.data ?? []) as any[]).map((a: any) => ({
+    id: a.id as string,
+    tipo: 'externo' as const,
+    nombre_completo: (a.alumnos_externos?.nombre_completo ?? 'Desconocido') as string,
+  }))
 
   return {
-    asistentes: (data ?? []).map((a: { id: string; alumno_externo_id: string; alumnos_externos: { nombre_completo: string } }) => ({
-      id: a.id,
-      alumno_externo_id: a.alumno_externo_id,
-      nombre_completo: a.alumnos_externos.nombre_completo,
-    })),
+    asistentes: [...internos, ...externos].sort((a, b) =>
+      a.nombre_completo.localeCompare(b.nombre_completo)
+    ),
   }
 }
 
 export async function registrarAsistenciaManual(params: {
   nombre: string
+  alumnoId?: string
   alumnoExternoId?: string
   fecha: string
-}): Promise<Result<{ alumnoExternoId: string }>> {
+}): Promise<Result> {
   const { gimnasioId, plan } = await getAdminSession()
   if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
   const supabase = createAdminClient()
 
-  let alumnoExternoId = params.alumnoExternoId
-
-  if (!alumnoExternoId) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: nuevo, error: createError } = await (supabase as any)
-      .from('alumnos_externos')
-      .insert({ gimnasio_id: gimnasioId, nombre_completo: params.nombre.trim() })
+  if (params.alumnoId) {
+    // Alumno interno (con app)
+    const { data: existing } = await supabase
+      .from('asistencias')
       .select('id')
-      .single()
+      .eq('alumno_id', params.alumnoId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha', params.fecha)
+      .maybeSingle() as any
 
-    if (createError || !nuevo) return { error: 'Error al crear el alumno.' }
-    alumnoExternoId = (nuevo as { id: string }).id
-  }
+    if (!existing) {
+      const { error } = await supabase
+        .from('asistencias')
+        .insert({
+          alumno_id: params.alumnoId,
+          gimnasio_id: gimnasioId,
+          fecha: params.fecha,
+          checked_in_at: new Date().toISOString(),
+          tipo: 'manual',
+        }) as any
+      if (error) return { error: 'Error al registrar asistencia.' }
+    }
+  } else {
+    // Alumno externo o nuevo
+    let alumnoExternoId = params.alumnoExternoId
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: existing } = await (supabase as any)
-    .from('asistencias_externas')
-    .select('id')
-    .eq('alumno_externo_id', alumnoExternoId)
-    .eq('gimnasio_id', gimnasioId)
-    .eq('fecha', params.fecha)
-    .maybeSingle()
+    if (!alumnoExternoId) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: nuevo, error: createError } = await (supabase as any)
+        .from('alumnos_externos')
+        .insert({ gimnasio_id: gimnasioId, nombre_completo: params.nombre.trim() })
+        .select('id')
+        .single()
+      if (createError || !nuevo) return { error: 'Error al crear el alumno.' }
+      alumnoExternoId = (nuevo as { id: string }).id
+    }
 
-  if (!existing) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
+    const { data: existing } = await (supabase as any)
       .from('asistencias_externas')
-      .insert({
-        alumno_externo_id: alumnoExternoId,
-        gimnasio_id: gimnasioId,
-        fecha: params.fecha,
-        checked_in_at: new Date().toISOString(),
-      })
+      .select('id')
+      .eq('alumno_externo_id', alumnoExternoId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha', params.fecha)
+      .maybeSingle()
 
-    if (error) return { error: 'Error al registrar asistencia.' }
+    if (!existing) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any)
+        .from('asistencias_externas')
+        .insert({
+          alumno_externo_id: alumnoExternoId,
+          gimnasio_id: gimnasioId,
+          fecha: params.fecha,
+          checked_in_at: new Date().toISOString(),
+        })
+      if (error) return { error: 'Error al registrar asistencia.' }
+    }
   }
 
   revalidatePath('/admin/clases')
-  return { ok: true, data: { alumnoExternoId } }
+  return { ok: true }
 }
 
-export async function quitarAsistenciaManual(asistenciaId: string): Promise<Result> {
+export async function quitarAsistenciaManual(asistenciaId: string, tipo: 'interno' | 'externo'): Promise<Result> {
   const { gimnasioId, plan } = await getAdminSession()
   if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
   const supabase = createAdminClient()
 
+  const tabla = tipo === 'interno' ? 'asistencias' : 'asistencias_externas'
+  const campoGym = tipo === 'interno' ? 'gimnasio_id' : 'gimnasio_id'
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase as any)
-    .from('asistencias_externas')
+    .from(tabla)
     .delete()
     .eq('id', asistenciaId)
-    .eq('gimnasio_id', gimnasioId)
+    .eq(campoGym, gimnasioId)
 
   if (error) return { error: 'Error al quitar la asistencia.' }
   revalidatePath('/admin/clases')
@@ -625,6 +669,37 @@ export async function getAlumnosExternosDisponibles(): Promise<
 
   if (error) return { error: 'Error al cargar alumnos externos.' }
   return { externos: (data ?? []) as { id: string; nombre_completo: string }[] }
+}
+
+// ─── Listado unificado (internos + externos) para asistencia manual ──────
+export async function getAlumnosYExternosDisponibles(): Promise<
+  {
+    internos: { id: string; nombre_completo: string }[]
+    externos: { id: string; nombre_completo: string }[]
+  } | Err
+> {
+  const { gimnasioId } = await getAdminSession()
+  const supabase = createAdminClient()
+
+  const [internosRes, externosRes] = await Promise.all([
+    supabase
+      .from('alumnos')
+      .select('id, nombre_completo')
+      .eq('gimnasio_id', gimnasioId)
+      .eq('archivado' as any, false)
+      .order('nombre_completo'),
+    (supabase as any)
+      .from('alumnos_externos')
+      .select('id, nombre_completo')
+      .eq('gimnasio_id', gimnasioId)
+      .order('nombre_completo'),
+  ])
+
+  if (internosRes.error) return { error: 'Error al cargar alumnos.' }
+  return {
+    internos: (internosRes.data ?? []) as { id: string; nombre_completo: string }[],
+    externos: (externosRes.data ?? []) as { id: string; nombre_completo: string }[],
+  }
 }
 
 // ─── Editar versión activa (horarios habituales) ──────────────────────────
