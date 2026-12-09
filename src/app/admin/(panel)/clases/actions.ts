@@ -465,6 +465,90 @@ export async function inscribirExternoEnClase(params: {
   return { ok: true }
 }
 
+// ─── Inscribir alumno interno en clase ───────────────────────────────────
+export async function inscribirAlumnoEnClase(params: {
+  alumnoId: string
+  serieId: string | null
+  excepcionId: string | null
+  fechaOcurrencia: string
+  cupoMaximo: number
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  const supabase = createAdminClient()
+
+  // Verify alumno belongs to gym
+  const { count: alumnoCount } = await supabase
+    .from('alumnos')
+    .select('id', { count: 'exact', head: true })
+    .eq('id', params.alumnoId)
+    .eq('gimnasio_id', gimnasioId)
+  if (!alumnoCount) return { error: 'Alumno no encontrado.' }
+
+  // Check cupo (internal + external)
+  if (params.cupoMaximo > 0) {
+    const { count: internalCount } = await supabase
+      .from('clases_reservas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gimnasioId)
+      .eq('estado', 'confirmada')
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { count: externalCount } = await (supabase as any)
+      .from('clases_reservas_externas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    if ((internalCount ?? 0) + (externalCount ?? 0) >= params.cupoMaximo) {
+      return { error: 'No hay cupo disponible.' }
+    }
+  }
+
+  // Check not already inscribed
+  let dupQuery = supabase
+    .from('clases_reservas')
+    .select('id', { count: 'exact', head: true })
+    .eq('alumno_id', params.alumnoId)
+    .eq('gimnasio_id', gimnasioId)
+    .eq('fecha_ocurrencia', params.fechaOcurrencia)
+    .eq('estado', 'confirmada')
+
+  if (params.excepcionId) {
+    dupQuery = dupQuery.eq('excepcion_id', params.excepcionId)
+  } else if (params.serieId) {
+    dupQuery = dupQuery.eq('serie_id', params.serieId)
+  }
+
+  const { count: dupCount } = await dupQuery
+  if ((dupCount ?? 0) > 0) return { error: 'Este alumno ya está inscripto en esta clase.' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase as any)
+    .from('clases_reservas')
+    .insert({
+      gimnasio_id: gimnasioId,
+      alumno_id: params.alumnoId,
+      serie_id: params.serieId,
+      excepcion_id: params.excepcionId,
+      fecha_ocurrencia: params.fechaOcurrencia,
+      estado: 'confirmada',
+    })
+
+  if (error) return { error: 'Error al inscribir el alumno.' }
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
 // ─── Desinscribir alumno interno de clase ─────────────────────────────────
 export async function desinscribirAlumnoDeClase(params: {
   alumnoId: string

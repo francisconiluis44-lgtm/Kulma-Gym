@@ -12,6 +12,7 @@ import {
   previewCambioPermanente,
   getInscriptos,
   inscribirExternoEnClase,
+  inscribirAlumnoEnClase,
   desinscribirExternoDeClase,
   desinscribirAlumnoDeClase,
   getAlumnosExternosDisponibles,
@@ -43,7 +44,6 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   } | null>(null)
   const [loadingInscriptos, setLoadingInscriptos] = useState(false)
   const [showAgregarExterno, setShowAgregarExterno] = useState(false)
-  const [externosDisponibles, setExternosDisponibles] = useState<{ id: string; nombre_completo: string }[] | null>(null)
   const [busquedaExterno, setBusquedaExterno] = useState('')
   const [pendingExternoId, setPendingExternoId] = useState<string | null>(null)
 
@@ -171,9 +171,27 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   async function handleOpenAgregarExterno() {
     setShowAgregarExterno(true)
     setBusquedaExterno('')
-    if (externosDisponibles === null) {
-      const r = await getAlumnosExternosDisponibles()
-      if ('externos' in r) setExternosDisponibles(r.externos)
+    if (alumnosYExternos === null) {
+      const r = await getAlumnosYExternosDisponibles()
+      if ('internos' in r) setAlumnosYExternos(r)
+    }
+  }
+
+  async function handleInscribirAlumno(alumnoId: string) {
+    setPendingExternoId(alumnoId)
+    const r = await inscribirAlumnoEnClase({
+      alumnoId,
+      serieId: clase.serie_id,
+      excepcionId: clase.excepcion_id,
+      fechaOcurrencia: clase.fecha,
+      cupoMaximo: clase.cupo_maximo,
+    })
+    setPendingExternoId(null)
+    if ('ok' in r) {
+      router.refresh()
+      await reloadInscriptos()
+      setShowAgregarExterno(false)
+      setBusquedaExterno('')
     }
   }
 
@@ -523,7 +541,7 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                   <p className="text-sm font-body text-navy/40 text-center py-4">Sin inscriptos todavía.</p>
                 )}
 
-                {/* Add external student */}
+                {/* Add student (internal or external) */}
                 {!clase.cancelada && (
                   <div className="border-t border-gray-100 pt-3">
                     {!showAgregarExterno ? (
@@ -531,12 +549,12 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                         onClick={handleOpenAgregarExterno}
                         className="w-full py-2.5 rounded-xl border border-dashed border-navy/20 text-sm font-body text-navy/50 hover:border-orange/40 hover:text-orange transition-colors"
                       >
-                        + Agregar alumno externo
+                        + Agregar alumno
                       </button>
                     ) : (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <p className="text-xs font-heading font-bold text-navy/60 uppercase tracking-wide">Agregar externo</p>
+                          <p className="text-xs font-heading font-bold text-navy/60 uppercase tracking-wide">Agregar alumno</p>
                           <button
                             onClick={() => { setShowAgregarExterno(false); setBusquedaExterno('') }}
                             className="text-xs font-body text-navy/40 hover:text-navy"
@@ -552,15 +570,24 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                           className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm font-body text-navy focus:outline-none focus:border-navy/40"
                           autoFocus
                         />
-                        {externosDisponibles === null ? (
+                        {alumnosYExternos === null ? (
                           <p className="text-xs font-body text-navy/40 text-center py-2">Cargando…</p>
                         ) : (() => {
-                          const yaInscriptos = new Set(inscriptos.externos.map(e => e.alumno_externo_id))
-                          const filtrados = externosDisponibles.filter(e =>
-                            !yaInscriptos.has(e.id) &&
-                            (busquedaExterno.length < 2 || e.nombre_completo.toLowerCase().includes(busquedaExterno.toLowerCase()))
+                          const yaInscriptosInternos = new Set(inscriptos.alumnos.map(a => a.id))
+                          const yaInscriptosExternos = new Set(inscriptos.externos.map(e => e.alumno_externo_id))
+                          const q = busquedaExterno.toLowerCase()
+                          const matchNombre = (nombre: string) =>
+                            busquedaExterno.length < 2 || nombre.toLowerCase().includes(q)
+
+                          const internosFiltrados = alumnosYExternos.internos.filter(a =>
+                            !yaInscriptosInternos.has(a.id) && matchNombre(a.nombre_completo)
                           )
-                          if (filtrados.length === 0) {
+                          const externosFiltrados = alumnosYExternos.externos.filter(e =>
+                            !yaInscriptosExternos.has(e.id) && matchNombre(e.nombre_completo)
+                          )
+                          const totalFiltrados = internosFiltrados.length + externosFiltrados.length
+
+                          if (totalFiltrados === 0) {
                             return (
                               <p className="text-xs font-body text-navy/40 text-center py-2">
                                 {busquedaExterno.length < 2 ? 'Escribí 2 letras para buscar.' : 'Sin resultados.'}
@@ -569,14 +596,25 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                           }
                           return (
                             <div className="max-h-44 overflow-y-auto rounded-xl border border-gray-100 divide-y divide-gray-50">
-                              {filtrados.slice(0, 20).map(e => (
+                              {internosFiltrados.slice(0, 10).map(a => (
                                 <button
-                                  key={e.id}
-                                  onClick={() => handleInscribirExterno(e.id)}
-                                  disabled={pendingExternoId === e.id}
+                                  key={`i-${a.id}`}
+                                  onClick={() => handleInscribirAlumno(a.id)}
+                                  disabled={pendingExternoId === a.id}
                                   className="w-full text-left px-3 py-2.5 text-sm font-body text-navy hover:bg-orange/5 hover:text-orange transition-colors disabled:opacity-50 first:rounded-t-xl last:rounded-b-xl"
                                 >
-                                  {pendingExternoId === e.id ? 'Inscribiendo…' : e.nombre_completo}
+                                  {pendingExternoId === a.id ? 'Inscribiendo…' : a.nombre_completo}
+                                </button>
+                              ))}
+                              {externosFiltrados.slice(0, 10).map(e => (
+                                <button
+                                  key={`e-${e.id}`}
+                                  onClick={() => handleInscribirExterno(e.id)}
+                                  disabled={pendingExternoId === e.id}
+                                  className="w-full text-left px-3 py-2.5 text-sm font-body text-navy hover:bg-orange/5 hover:text-orange transition-colors disabled:opacity-50 flex items-center justify-between gap-2 first:rounded-t-xl last:rounded-b-xl"
+                                >
+                                  <span>{pendingExternoId === e.id ? 'Inscribiendo…' : e.nombre_completo}</span>
+                                  <span className="text-[10px] font-body font-semibold text-navy/40 bg-cream px-1.5 py-0.5 rounded-full shrink-0">Ext.</span>
                                 </button>
                               ))}
                             </div>
