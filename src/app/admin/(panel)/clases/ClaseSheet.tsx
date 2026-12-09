@@ -15,7 +15,8 @@ import {
   desinscribirExternoDeClase,
   desinscribirAlumnoDeClase,
   getAlumnosExternosDisponibles,
-  getAsistenciasExternasDeClase,
+  getAlumnosYExternosDisponibles,
+  getAsistenciasDeClase,
   registrarAsistenciaManual,
   quitarAsistenciaManual,
 } from './actions'
@@ -47,11 +48,12 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   const [pendingExternoId, setPendingExternoId] = useState<string | null>(null)
 
   // Asistencia manual (post-clase)
-  const [asistentes, setAsistentes] = useState<{ id: string; alumno_externo_id: string; nombre_completo: string }[] | null>(null)
+  const [asistentes, setAsistentes] = useState<{ id: string; tipo: 'interno' | 'externo'; nombre_completo: string }[] | null>(null)
   const [loadingAsistencias, setLoadingAsistencias] = useState(false)
   const [showRegistrarAsistencia, setShowRegistrarAsistencia] = useState(false)
   const [busquedaAsistencia, setBusquedaAsistencia] = useState('')
   const [pendingAsistenciaId, setPendingAsistenciaId] = useState<string | null>(null)
+  const [alumnosYExternos, setAlumnosYExternos] = useState<{ internos: { id: string; nombre_completo: string }[]; externos: { id: string; nombre_completo: string }[] } | null>(null)
 
   // Cancel confirmation
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -86,7 +88,7 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
     }
     if (tab === 'inscriptos' && isPast && asistentes === null) {
       setLoadingAsistencias(true)
-      getAsistenciasExternasDeClase(clase.fecha)
+      getAsistenciasDeClase(clase.fecha)
         .then(r => {
           if ('asistentes' in r) setAsistentes(r.asistentes)
         })
@@ -142,14 +144,15 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
 
   async function loadAsistencias() {
     setLoadingAsistencias(true)
-    const r = await getAsistenciasExternasDeClase(clase.fecha)
+    const r = await getAsistenciasDeClase(clase.fecha)
     if ('asistentes' in r) setAsistentes(r.asistentes)
     setLoadingAsistencias(false)
   }
 
-  async function handleRegistrarAsistencia(nombre: string, alumnoExternoId?: string) {
-    setPendingAsistenciaId(alumnoExternoId ?? 'new')
-    const r = await registrarAsistenciaManual({ nombre, alumnoExternoId, fecha: clase.fecha })
+  async function handleRegistrarAsistencia(nombre: string, alumnoId?: string, alumnoExternoId?: string) {
+    const pendingKey = alumnoId ?? alumnoExternoId ?? 'new'
+    setPendingAsistenciaId(pendingKey)
+    const r = await registrarAsistenciaManual({ nombre, alumnoId, alumnoExternoId, fecha: clase.fecha })
     setPendingAsistenciaId(null)
     if ('ok' in r) {
       await loadAsistencias()
@@ -158,9 +161,9 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
     }
   }
 
-  async function handleQuitarAsistencia(asistenciaId: string) {
+  async function handleQuitarAsistencia(asistenciaId: string, tipo: 'interno' | 'externo') {
     setPendingAsistenciaId(asistenciaId)
-    const r = await quitarAsistenciaManual(asistenciaId)
+    const r = await quitarAsistenciaManual(asistenciaId, tipo)
     setPendingAsistenciaId(null)
     if ('ok' in r) await loadAsistencias()
   }
@@ -596,9 +599,9 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                           onClick={async () => {
                             setShowRegistrarAsistencia(true)
                             setBusquedaAsistencia('')
-                            if (externosDisponibles === null) {
-                              const r = await getAlumnosExternosDisponibles()
-                              if ('externos' in r) setExternosDisponibles(r.externos)
+                            if (alumnosYExternos === null) {
+                              const r = await getAlumnosYExternosDisponibles()
+                              if ('internos' in r) setAlumnosYExternos(r)
                             }
                           }}
                           className="text-xs font-body text-orange hover:text-orange/70 transition-colors"
@@ -620,9 +623,12 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                               <div key={a.id} className="flex items-center justify-between gap-2 py-1">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <p className="text-sm font-body text-navy truncate">{a.nombre_completo}</p>
+                                  {a.tipo === 'externo' && (
+                                    <span className="text-[10px] font-body font-semibold text-navy/40 bg-cream px-1.5 py-0.5 rounded-full shrink-0">Ext.</span>
+                                  )}
                                 </div>
                                 <button
-                                  onClick={() => handleQuitarAsistencia(a.id)}
+                                  onClick={() => handleQuitarAsistencia(a.id, a.tipo)}
                                   disabled={pendingAsistenciaId === a.id}
                                   title="Quitar asistencia"
                                   className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 transition-colors disabled:opacity-50"
@@ -657,27 +663,32 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                             </div>
                             <input
                               type="text"
-                              placeholder="Buscar o escribir nombre…"
+                              placeholder="Buscar por nombre…"
                               value={busquedaAsistencia}
                               onChange={e => setBusquedaAsistencia(e.target.value)}
                               className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm font-body text-navy focus:outline-none focus:border-navy/40"
                               autoFocus
                             />
-                            {externosDisponibles === null ? (
+                            {alumnosYExternos === null ? (
                               <p className="text-xs font-body text-navy/40 text-center py-2">Cargando…</p>
                             ) : (() => {
-                              const yaAsistentes = new Set(asistentes.map(a => a.alumno_externo_id))
-                              const filtrados = busquedaAsistencia.length >= 2
-                                ? externosDisponibles.filter(e =>
-                                    !yaAsistentes.has(e.id) &&
-                                    e.nombre_completo.toLowerCase().includes(busquedaAsistencia.toLowerCase())
-                                  )
-                                : []
-                              const exactMatch = filtrados.some(e =>
-                                e.nombre_completo.toLowerCase() === busquedaAsistencia.trim().toLowerCase()
+                              const yaAsistentesIds = new Set(asistentes.map(a => a.id))
+                              const q = busquedaAsistencia.toLowerCase()
+                              const filtrarNombre = (nombre: string) =>
+                                busquedaAsistencia.length >= 2 && nombre.toLowerCase().includes(q)
+
+                              const internosFiltrados = alumnosYExternos.internos.filter(a =>
+                                !yaAsistentesIds.has(a.id) && filtrarNombre(a.nombre_completo)
                               )
+                              const externosFiltrados = alumnosYExternos.externos.filter(e =>
+                                !yaAsistentesIds.has(e.id) && filtrarNombre(e.nombre_completo)
+                              )
+                              const totalFiltrados = internosFiltrados.length + externosFiltrados.length
+                              const allNames = [...internosFiltrados, ...externosFiltrados].map(x => x.nombre_completo.toLowerCase())
+                              const exactMatch = allNames.includes(busquedaAsistencia.trim().toLowerCase())
                               const showCreate = busquedaAsistencia.trim().length >= 2 && !exactMatch
-                              if (filtrados.length === 0 && !showCreate) {
+
+                              if (totalFiltrados === 0 && !showCreate) {
                                 return (
                                   <p className="text-xs font-body text-navy/40 text-center py-2">
                                     Escribí 2 letras para buscar o crear.
@@ -685,20 +696,31 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                                 )
                               }
                               return (
-                                <div className="rounded-xl border border-gray-100 divide-y divide-gray-50 overflow-hidden max-h-48 overflow-y-auto">
-                                  {filtrados.slice(0, 10).map(e => (
+                                <div className="rounded-xl border border-gray-100 divide-y divide-gray-50 overflow-hidden max-h-56 overflow-y-auto">
+                                  {internosFiltrados.slice(0, 8).map(a => (
                                     <button
-                                      key={e.id}
-                                      onClick={() => handleRegistrarAsistencia(e.nombre_completo, e.id)}
-                                      disabled={pendingAsistenciaId === e.id}
-                                      className="w-full text-left px-3 py-2.5 text-sm font-body text-navy hover:bg-orange/5 hover:text-orange transition-colors disabled:opacity-50"
+                                      key={`i-${a.id}`}
+                                      onClick={() => handleRegistrarAsistencia(a.nombre_completo, a.id, undefined)}
+                                      disabled={pendingAsistenciaId === a.id}
+                                      className="w-full text-left px-3 py-2.5 text-sm font-body text-navy hover:bg-orange/5 hover:text-orange transition-colors disabled:opacity-50 flex items-center justify-between gap-2"
                                     >
-                                      {pendingAsistenciaId === e.id ? 'Registrando…' : e.nombre_completo}
+                                      <span>{pendingAsistenciaId === a.id ? 'Registrando…' : a.nombre_completo}</span>
+                                    </button>
+                                  ))}
+                                  {externosFiltrados.slice(0, 8).map(e => (
+                                    <button
+                                      key={`e-${e.id}`}
+                                      onClick={() => handleRegistrarAsistencia(e.nombre_completo, undefined, e.id)}
+                                      disabled={pendingAsistenciaId === e.id}
+                                      className="w-full text-left px-3 py-2.5 text-sm font-body text-navy hover:bg-orange/5 hover:text-orange transition-colors disabled:opacity-50 flex items-center justify-between gap-2"
+                                    >
+                                      <span>{pendingAsistenciaId === e.id ? 'Registrando…' : e.nombre_completo}</span>
+                                      <span className="text-[10px] font-body font-semibold text-navy/40 bg-cream px-1.5 py-0.5 rounded-full shrink-0">Ext.</span>
                                     </button>
                                   ))}
                                   {showCreate && (
                                     <button
-                                      onClick={() => handleRegistrarAsistencia(busquedaAsistencia.trim())}
+                                      onClick={() => handleRegistrarAsistencia(busquedaAsistencia.trim(), undefined, undefined)}
                                       disabled={pendingAsistenciaId === 'new'}
                                       className="w-full text-left px-3 py-2.5 text-sm font-body text-orange hover:bg-orange/5 transition-colors disabled:opacity-50"
                                     >
