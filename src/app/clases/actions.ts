@@ -260,7 +260,7 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
       .eq('gimnasio_id', gym.id)
       .eq('fecha_ocurrencia', params.fechaOcurrencia)
       .eq('serie_id', params.serieId ?? '')
-      .eq('estado', 'cancelada_alumno')
+      .in('estado', ['cancelada_alumno', 'cancelada_admin'])
       .select('id')
     if (reactivateError) return { error: 'Error al reservar. Intentá de nuevo.' }
     if (reactivadas && reactivadas.length > 0) { revalidatePath('/clases'); return { ok: true } }
@@ -280,7 +280,29 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
     })
 
   if (error) {
-    if (error.code === '23505') return { error: 'Ya tenés una reserva para esta clase.' }
+    if (error.code === '23505') {
+      // A row in an unexpected state is blocking the insert — try to reactivate it
+      if (params.serieId && !params.excepcionId) {
+        const { data: bloqueante } = await adminSupabase
+          .from('clases_reservas')
+          .select('id, estado')
+          .eq('alumno_id', user.id)
+          .eq('gimnasio_id', gym.id)
+          .eq('serie_id', params.serieId)
+          .eq('fecha_ocurrencia', params.fechaOcurrencia)
+          .neq('estado', 'confirmada')
+          .maybeSingle()
+        if (bloqueante) {
+          await adminSupabase
+            .from('clases_reservas')
+            .update({ estado: 'confirmada' })
+            .eq('id', bloqueante.id)
+          revalidatePath('/clases')
+          return { ok: true }
+        }
+      }
+      return { error: 'Ya tenés una reserva para esta clase.' }
+    }
     return { error: 'Error al reservar. Intentá de nuevo.' }
   }
 
@@ -399,8 +421,11 @@ export async function marcarTurnoFijo(params: {
     if (r.fecha_ocurrencia) existingMap.set(r.fecha_ocurrencia, r.estado)
   }
 
-  // Reactivar canceladas y marcarlas como turno fijo
-  const toReactivate = fechasFuturas.filter(f => existingMap.get(f) === 'cancelada_alumno')
+  // Reactivar canceladas (tanto alumno como admin) y marcarlas como turno fijo
+  const toReactivate = fechasFuturas.filter(f => {
+    const estado = existingMap.get(f)
+    return estado === 'cancelada_alumno' || estado === 'cancelada_admin'
+  })
   if (toReactivate.length > 0) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (adminSupabase.from('clases_reservas') as any)
