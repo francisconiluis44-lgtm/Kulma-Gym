@@ -218,7 +218,7 @@ export default async function DashboardPage() {
       .gte('rutina_fecha_vencimiento', hoyAR)
       .lte('rutina_fecha_vencimiento', en7d),
     esOwner
-      ? supabase.from('cobros').select('monto, alumno_id').eq('gimnasio_id', gimnasioId).gte('fecha', primerDiaMes)
+      ? supabase.from('cobros').select('monto, alumno_id').eq('gimnasio_id', gimnasioId).gte('fecha', primerDiaMes).neq('estado', 'anulado')
       : Promise.resolve({ data: [] as { monto: number; alumno_id: string }[], error: null }),
     supabase.from('gimnasios').select('nombre').eq('id', gimnasioId).single(),
     esOwner
@@ -269,7 +269,7 @@ export default async function DashboardPage() {
       .eq('archivado' as any, false)
         .gte('fecha_alta', primerDiaMesAnt).lt('fecha_alta', primerDiaMes),
       esOwner
-        ? supabase.from('cobros').select('monto').eq('gimnasio_id', gimnasioId).gte('fecha', primerDiaMesAnt).lt('fecha', primerDiaMes)
+        ? supabase.from('cobros').select('monto').eq('gimnasio_id', gimnasioId).gte('fecha', primerDiaMesAnt).lt('fecha', primerDiaMes).neq('estado', 'anulado')
         : Promise.resolve({ data: [] as { monto: number }[], error: null }),
       supabase.from('asistencias').select('*', { count: 'exact', head: true })
         .eq('gimnasio_id', gimnasioId).gte('fecha', primerDiaMes),
@@ -359,7 +359,7 @@ export default async function DashboardPage() {
       { data: _asistMesPorHora },
     ] = await Promise.all([
       esOwner
-        ? supabase.from('cobros').select('monto, fecha').eq('gimnasio_id', gimnasioId).gte('fecha', hace180d)
+        ? supabase.from('cobros').select('monto, fecha').eq('gimnasio_id', gimnasioId).gte('fecha', hace180d).neq('estado', 'anulado')
         : Promise.resolve({ data: [] as { monto: number; fecha: string }[], error: null }),
       supabase.from('asistencias').select('checked_in_at')
         .eq('gimnasio_id', gimnasioId).gte('fecha', primerDiaMes),
