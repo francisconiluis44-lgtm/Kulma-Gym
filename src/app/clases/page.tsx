@@ -83,11 +83,14 @@ async function renovarTurnoFijosExpirados(
       es_turno_fijo: true,
     }))
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (adminSupabase.from('clases_reservas') as any).insert(toInsert)
-    // 23505 = unique violation (reservation already exists for that date) — safe to ignore
-    if (error && error.code !== '23505') {
-      console.error('Auto-renew turno fijo error:', error.message)
+    for (const row of toInsert) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (adminSupabase.from('clases_reservas') as any).insert(row)
+      // 23505 = already exists for that date — safe to skip
+      if (error && error.code !== '23505') {
+        console.error('Auto-renew turno fijo error:', error.message)
+        break
+      }
     }
   }
 }
