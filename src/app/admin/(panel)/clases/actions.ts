@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAdminSession } from '@/lib/admin-auth'
 import { canUse } from '@/lib/plan-features'
 import { revalidatePath } from 'next/cache'
+import { addDays } from './dateUtils'
 
 type Ok<T = void> = T extends void ? { ok: true } : { ok: true; data: T }
 type Err = { error: string }
@@ -753,6 +754,102 @@ export async function getAlumnosExternosDisponibles(): Promise<
 
   if (error) return { error: 'Error al cargar alumnos externos.' }
   return { externos: (data ?? []) as { id: string; nombre_completo: string }[] }
+}
+
+// ─── Marcar turno fijo desde admin ─────────────────────────────────────────
+export async function marcarTurnoFijoAdmin(params: {
+  serieId: string
+  fechaOcurrencia: string
+  alumnoId?: string
+  alumnoExternoId?: string
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  if (!params.alumnoId && !params.alumnoExternoId) return { error: 'Falta el alumno.' }
+
+  const supabase = createAdminClient()
+
+  const fechasFuturas = Array.from({ length: 52 }, (_, i) =>
+    addDays(params.fechaOcurrencia, (i + 1) * 7)
+  )
+
+  if (params.alumnoId) {
+    const { data: existing } = await supabase
+      .from('clases_reservas')
+      .select('fecha_ocurrencia, estado')
+      .eq('alumno_id', params.alumnoId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('serie_id', params.serieId)
+      .in('fecha_ocurrencia', fechasFuturas)
+
+    const existingMap = new Map<string, string>()
+    for (const r of existing ?? []) {
+      if (r.fecha_ocurrencia) existingMap.set(r.fecha_ocurrencia, r.estado)
+    }
+
+    const toReactivate = fechasFuturas.filter(f => {
+      const estado = existingMap.get(f)
+      return estado === 'cancelada_alumno' || estado === 'cancelada_admin'
+    })
+    if (toReactivate.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from('clases_reservas') as any)
+        .update({ estado: 'confirmada', es_turno_fijo: true })
+        .eq('alumno_id', params.alumnoId)
+        .eq('serie_id', params.serieId)
+        .eq('gimnasio_id', gimnasioId)
+        .in('fecha_ocurrencia', toReactivate)
+    }
+
+    const toInsert = fechasFuturas
+      .filter(f => !existingMap.has(f))
+      .map(fecha => ({
+        gimnasio_id: gimnasioId,
+        serie_id: params.serieId,
+        excepcion_id: null,
+        alumno_id: params.alumnoId,
+        fecha_ocurrencia: fecha,
+        estado: 'confirmada',
+        es_turno_fijo: true,
+      }))
+
+    if (toInsert.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase.from('clases_reservas') as any).insert(toInsert)
+      if (error && error.code !== '23505') return { error: 'Error al marcar turno fijo.' }
+    }
+  } else if (params.alumnoExternoId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: existing } = await (supabase as any)
+      .from('clases_reservas_externas')
+      .select('fecha_ocurrencia')
+      .eq('alumno_externo_id', params.alumnoExternoId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('serie_id', params.serieId)
+      .in('fecha_ocurrencia', fechasFuturas)
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const existingSet = new Set<string>((existing ?? []).map((r: any) => r.fecha_ocurrencia as string))
+
+    const toInsert = fechasFuturas
+      .filter(f => !existingSet.has(f))
+      .map(fecha => ({
+        gimnasio_id: gimnasioId,
+        serie_id: params.serieId,
+        excepcion_id: null,
+        alumno_externo_id: params.alumnoExternoId,
+        fecha_ocurrencia: fecha,
+      }))
+
+    if (toInsert.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).from('clases_reservas_externas').insert(toInsert)
+      if (error && error.code !== '23505') return { error: 'Error al marcar turno fijo.' }
+    }
+  }
+
+  revalidatePath('/admin/clases')
+  return { ok: true }
 }
 
 // ─── Listado unificado (internos + externos) para asistencia manual ──────
