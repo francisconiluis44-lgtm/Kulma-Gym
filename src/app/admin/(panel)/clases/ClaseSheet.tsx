@@ -20,6 +20,7 @@ import {
   getAsistenciasDeClase,
   registrarAsistenciaManual,
   quitarAsistenciaManual,
+  marcarTurnoFijoAdmin,
 } from './actions'
 
 type Tab = 'info' | 'inscriptos' | 'editar'
@@ -46,6 +47,7 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   const [showAgregarExterno, setShowAgregarExterno] = useState(false)
   const [busquedaExterno, setBusquedaExterno] = useState('')
   const [pendingExternoId, setPendingExternoId] = useState<string | null>(null)
+  const [pendingTurnoFijoId, setPendingTurnoFijoId] = useState<string | null>(null)
 
   // Asistencia manual (post-clase)
   const [asistentes, setAsistentes] = useState<{ id: string; tipo: 'interno' | 'externo'; nombre_completo: string }[] | null>(null)
@@ -140,6 +142,19 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
       setShowAgregarExterno(false)
       setBusquedaExterno('')
     }
+  }
+
+  async function handleMarcarTurnoFijo(params: { alumnoId?: string; alumnoExternoId?: string }) {
+    if (!clase.serie_id) return
+    const key = params.alumnoId ?? params.alumnoExternoId ?? ''
+    setPendingTurnoFijoId(key)
+    await marcarTurnoFijoAdmin({
+      serieId: clase.serie_id,
+      fechaOcurrencia: clase.fecha,
+      alumnoId: params.alumnoId,
+      alumnoExternoId: params.alumnoExternoId,
+    })
+    setPendingTurnoFijoId(null)
   }
 
   async function loadAsistencias() {
@@ -501,6 +516,16 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                           WhatsApp
                         </a>
                       )}
+                      {clase.serie_id && !clase.cancelada && (
+                        <button
+                          onClick={() => handleMarcarTurnoFijo({ alumnoId: a.id })}
+                          disabled={pendingTurnoFijoId === a.id}
+                          title="Marcar turno fijo"
+                          className="text-xs font-body font-semibold px-2 py-0.5 rounded-full bg-orange/10 text-orange hover:bg-orange/20 transition-colors disabled:opacity-50"
+                        >
+                          {pendingTurnoFijoId === a.id ? '…' : 'TF'}
+                        </button>
+                      )}
                       <button
                         onClick={() => handleDesinscribirAlumno(a.id)}
                         title="Quitar de la clase"
@@ -524,15 +549,27 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                       <p className="text-sm font-body text-navy truncate">{e.nombre_completo}</p>
                       <span className="text-[10px] font-body font-semibold text-navy/40 bg-cream px-1.5 py-0.5 rounded-full shrink-0">Ext.</span>
                     </div>
-                    <button
-                      onClick={() => handleDesinscribirExterno(e.id)}
-                      title="Quitar de la clase"
-                      className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 transition-colors"
-                    >
-                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {clase.serie_id && !clase.cancelada && (
+                        <button
+                          onClick={() => handleMarcarTurnoFijo({ alumnoExternoId: e.alumno_externo_id })}
+                          disabled={pendingTurnoFijoId === e.alumno_externo_id}
+                          title="Marcar turno fijo"
+                          className="text-xs font-body font-semibold px-2 py-0.5 rounded-full bg-orange/10 text-orange hover:bg-orange/20 transition-colors disabled:opacity-50"
+                        >
+                          {pendingTurnoFijoId === e.alumno_externo_id ? '…' : 'TF'}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDesinscribirExterno(e.id)}
+                        title="Quitar de la clase"
+                        className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 transition-colors"
+                      >
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 ))}
 
