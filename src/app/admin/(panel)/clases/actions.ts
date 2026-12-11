@@ -466,6 +466,103 @@ export async function inscribirExternoEnClase(params: {
   return { ok: true }
 }
 
+// ─── Inscribir alumno de prueba en clase ─────────────────────────────────
+export async function inscribirPruebaEnClase(params: {
+  serieId: string | null
+  excepcionId: string | null
+  fechaOcurrencia: string
+  cupoMaximo: number
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  const supabase = createAdminClient()
+
+  // Check cupo
+  if (params.cupoMaximo > 0) {
+    const { count: internalCount } = await supabase
+      .from('clases_reservas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gimnasioId)
+      .eq('estado', 'confirmada')
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { count: externalCount } = await (supabase as any)
+      .from('clases_reservas_externas')
+      .select('id', { count: 'exact', head: true })
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .eq(
+        params.excepcionId ? 'excepcion_id' : 'serie_id',
+        params.excepcionId ?? params.serieId ?? '',
+      )
+
+    if ((internalCount ?? 0) + (externalCount ?? 0) >= params.cupoMaximo) {
+      return { error: 'No hay cupo disponible.' }
+    }
+  }
+
+  // Find existing "Alumno de prueba" records for this gym
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: pruebaAlumnos } = await (supabase as any)
+    .from('alumnos_externos')
+    .select('id')
+    .eq('gimnasio_id', gimnasioId)
+    .eq('nombre_completo', 'Alumno de prueba')
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pruebaIds: string[] = (pruebaAlumnos ?? []).map((a: any) => a.id as string)
+  let availableId: string | null = null
+
+  if (pruebaIds.length > 0) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let enrolledQuery = (supabase as any)
+      .from('clases_reservas_externas')
+      .select('alumno_externo_id')
+      .eq('gimnasio_id', gimnasioId)
+      .eq('fecha_ocurrencia', params.fechaOcurrencia)
+      .in('alumno_externo_id', pruebaIds)
+    enrolledQuery = params.excepcionId
+      ? enrolledQuery.eq('excepcion_id', params.excepcionId)
+      : enrolledQuery.eq('serie_id', params.serieId)
+    const { data: enrolled } = await enrolledQuery
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const enrolledSet = new Set<string>((enrolled ?? []).map((r: any) => r.alumno_externo_id as string))
+    availableId = pruebaIds.find(id => !enrolledSet.has(id)) ?? null
+  }
+
+  // If no free "Alumno de prueba" exists, create a new one
+  if (!availableId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: nuevo, error: createError } = await (supabase as any)
+      .from('alumnos_externos')
+      .insert({ gimnasio_id: gimnasioId, nombre_completo: 'Alumno de prueba' })
+      .select('id')
+      .single()
+    if (createError || !nuevo) return { error: 'Error al crear alumno de prueba.' }
+    availableId = (nuevo as { id: string }).id
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase as any)
+    .from('clases_reservas_externas')
+    .insert({
+      gimnasio_id: gimnasioId,
+      alumno_externo_id: availableId,
+      serie_id: params.serieId,
+      excepcion_id: params.excepcionId,
+      fecha_ocurrencia: params.fechaOcurrencia,
+    })
+
+  if (error) return { error: 'Error al inscribir alumno de prueba.' }
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
 // ─── Inscribir alumno interno en clase ───────────────────────────────────
 export async function inscribirAlumnoEnClase(params: {
   alumnoId: string

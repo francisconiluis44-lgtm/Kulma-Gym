@@ -21,6 +21,7 @@ import {
   registrarAsistenciaManual,
   quitarAsistenciaManual,
   marcarTurnoFijoAdmin,
+  inscribirPruebaEnClase,
 } from './actions'
 
 type Tab = 'info' | 'inscriptos' | 'editar'
@@ -48,6 +49,7 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   const [busquedaExterno, setBusquedaExterno] = useState('')
   const [pendingExternoId, setPendingExternoId] = useState<string | null>(null)
   const [pendingTurnoFijoId, setPendingTurnoFijoId] = useState<string | null>(null)
+  const [pendingPrueba, setPendingPrueba] = useState(false)
 
   // Asistencia manual (post-clase)
   const [asistentes, setAsistentes] = useState<{ id: string; tipo: 'interno' | 'externo'; nombre_completo: string }[] | null>(null)
@@ -155,6 +157,21 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
       alumnoExternoId: params.alumnoExternoId,
     })
     setPendingTurnoFijoId(null)
+  }
+
+  async function handleInscribirPrueba() {
+    setPendingPrueba(true)
+    const r = await inscribirPruebaEnClase({
+      serieId: clase.serie_id,
+      excepcionId: clase.excepcion_id,
+      fechaOcurrencia: clase.fecha,
+      cupoMaximo: clase.cupo_maximo,
+    })
+    setPendingPrueba(false)
+    if ('ok' in r) {
+      router.refresh()
+      await reloadInscriptos()
+    }
   }
 
   async function loadAsistencias() {
@@ -547,7 +564,13 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                   <div key={e.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-gray-50 last:border-0">
                     <div className="flex items-center gap-2 min-w-0">
                       <p className="text-sm font-body text-navy truncate">{e.nombre_completo}</p>
-                      <span className="text-[10px] font-body font-semibold text-navy/40 bg-cream px-1.5 py-0.5 rounded-full shrink-0">Ext.</span>
+                      <span className={`text-[10px] font-body font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
+                        e.nombre_completo === 'Alumno de prueba'
+                          ? 'bg-blue-50 text-blue-500'
+                          : 'bg-cream text-navy/40'
+                      }`}>
+                        {e.nombre_completo === 'Alumno de prueba' ? 'Prueba' : 'Ext.'}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {clase.serie_id && !clase.cancelada && (
@@ -580,14 +603,24 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
 
                 {/* Add student (internal or external) */}
                 {!clase.cancelada && (
-                  <div className="border-t border-gray-100 pt-3">
+                  <div className="border-t border-gray-100 pt-3 space-y-2">
                     {!showAgregarExterno ? (
-                      <button
-                        onClick={handleOpenAgregarExterno}
-                        className="w-full py-2.5 rounded-xl border border-dashed border-navy/20 text-sm font-body text-navy/50 hover:border-orange/40 hover:text-orange transition-colors"
-                      >
-                        + Agregar alumno
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={handleOpenAgregarExterno}
+                          className="flex-1 py-2.5 rounded-xl border border-dashed border-navy/20 text-sm font-body text-navy/50 hover:border-orange/40 hover:text-orange transition-colors"
+                        >
+                          + Agregar alumno
+                        </button>
+                        <button
+                          onClick={handleInscribirPrueba}
+                          disabled={pendingPrueba}
+                          title="Agregar alumno de prueba"
+                          className="px-3 py-2.5 rounded-xl border border-dashed border-blue-200 text-sm font-body text-blue-400 hover:border-blue-400 hover:text-blue-600 transition-colors disabled:opacity-50"
+                        >
+                          {pendingPrueba ? '…' : '+ Prueba'}
+                        </button>
+                      </div>
                     ) : (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
