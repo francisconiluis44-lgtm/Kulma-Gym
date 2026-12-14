@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { reservarClase, cancelarReserva, marcarTurnoFijo } from './actions'
+import { reservarClase, cancelarReserva, marcarTurnoFijo, darDeBajaTurnoFijo } from './actions'
 
 interface Props {
   serieId: string | null
@@ -15,10 +15,11 @@ interface Props {
   quotaAgotada?: boolean
   cancelacionMismoDia?: boolean
   gymSlug?: string
+  esTurnoFijo?: boolean
 }
 
 export default function ReservarBtn({
-  serieId, excepcionId, fechaOcurrencia, horaInicio, cupoMaximo, confirmadas, yaReservada, cancelada, quotaAgotada, cancelacionMismoDia, gymSlug,
+  serieId, excepcionId, fechaOcurrencia, horaInicio, cupoMaximo, confirmadas, yaReservada, cancelada, quotaAgotada, cancelacionMismoDia, gymSlug, esTurnoFijo,
 }: Props) {
   const [reservada, setReservada] = useState(yaReservada)
   const [ocupadas, setOcupadas] = useState(confirmadas)
@@ -26,6 +27,8 @@ export default function ReservarBtn({
   const [isPending, startTransition] = useTransition()
   const [showTurnoFijo, setShowTurnoFijo] = useState(false)
   const [turnoFijoHecho, setTurnoFijoHecho] = useState(false)
+  const [showBajaConfirm, setShowBajaConfirm] = useState(false)
+  const [bajaPending, startBajaTransition] = useTransition()
 
   const hoyAR = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
   const esMismaFecha = fechaOcurrencia === hoyAR
@@ -65,6 +68,21 @@ export default function ReservarBtn({
         setReservada(false)
         setOcupadas(prev => Math.max(0, prev - 1))
         setMsg(null)
+        setTurnoFijoHecho(false)
+      } else {
+        setMsg({ type: 'error', text: result.error })
+      }
+    })
+  }
+
+  function handleDarDeBaja() {
+    if (!serieId) return
+    startBajaTransition(async () => {
+      const result = await darDeBajaTurnoFijo({ serieId })
+      setShowBajaConfirm(false)
+      if ('ok' in result) {
+        setReservada(false)
+        setOcupadas(prev => Math.max(0, prev - 1))
         setTurnoFijoHecho(false)
       } else {
         setMsg({ type: 'error', text: result.error })
@@ -113,6 +131,15 @@ export default function ReservarBtn({
               )}
             </button>
           )}
+          {esTurnoFijo && serieId && (
+            <button
+              onClick={() => setShowBajaConfirm(true)}
+              disabled={isPending || bajaPending}
+              className="text-xs font-body text-navy/35 hover:text-red-500 transition-colors disabled:opacity-40 touch-manipulation underline underline-offset-2"
+            >
+              Dar de baja del turno fijo
+            </button>
+          )}
         </div>
       ) : sinCupo ? (
         <span className="text-xs font-body font-semibold bg-navy/10 text-navy/40 px-3 py-1.5 rounded-full">
@@ -147,6 +174,47 @@ export default function ReservarBtn({
             </svg>
           )}
           <span>{msg.text}</span>
+        </div>
+      )}
+
+      {/* Bottom sheet — dar de baja del turno fijo */}
+      {showBajaConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center"
+          style={{ background: 'rgba(10,15,30,0.45)' }}
+          onClick={() => setShowBajaConfirm(false)}
+        >
+          <div
+            className="bg-white w-full max-w-sm rounded-t-3xl px-6 pt-4 pb-10 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="w-9 h-1 rounded-full bg-navy/15 mx-auto mb-5" />
+            <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center mb-4">
+              <svg className="w-6 h-6 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </div>
+            <p className="font-heading font-extrabold text-navy text-xl mb-2">¿Dar de baja del turno fijo?</p>
+            <p className="font-body text-sm text-navy/55 mb-7 leading-relaxed">
+              Se cancelarán <span className="font-semibold text-navy">todos los turnos futuros</span> de esta clase. Podés volver a reservar cuando quieras.
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                onClick={handleDarDeBaja}
+                disabled={bajaPending}
+                className="w-full text-sm font-body font-semibold bg-red-500 text-white py-3.5 rounded-2xl transition-all hover:bg-red-600 active:scale-[0.97] disabled:opacity-50"
+              >
+                {bajaPending ? 'Cancelando…' : 'Sí, dar de baja'}
+              </button>
+              <button
+                onClick={() => setShowBajaConfirm(false)}
+                disabled={bajaPending}
+                className="w-full text-sm font-body font-semibold text-navy/50 py-3 rounded-2xl border border-navy/[0.12] hover:bg-navy/5 active:scale-[0.97] transition-all"
+              >
+                Volver
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

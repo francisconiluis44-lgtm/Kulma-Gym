@@ -660,7 +660,7 @@ export async function desinscribirAlumnoDeClase(params: {
 
   let query = supabase
     .from('clases_reservas')
-    .update({ estado: 'cancelada_alumno' })
+    .update({ estado: 'cancelada_admin' })
     .eq('alumno_id', params.alumnoId)
     .eq('gimnasio_id', gimnasioId)
     .eq('estado', 'confirmada')
@@ -886,7 +886,7 @@ export async function marcarTurnoFijoAdmin(params: {
 
     const toReactivate = fechasFuturas.filter(f => {
       const estado = existingMap.get(f)
-      return estado === 'cancelada_alumno' || estado === 'cancelada_admin'
+      return estado === 'cancelada_admin'
     })
     if (toReactivate.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

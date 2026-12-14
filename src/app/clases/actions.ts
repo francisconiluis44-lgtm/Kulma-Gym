@@ -460,3 +460,31 @@ export async function marcarTurnoFijo(params: {
   revalidatePath('/clases')
   return { ok: true }
 }
+
+export async function darDeBajaTurnoFijo(params: {
+  serieId: string
+}): Promise<{ ok: true } | { error: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'No autenticado.' }
+
+  const gym = await getGymContext()
+  if (gym.slug !== 'fullbody') return { error: 'No disponible.' }
+
+  const hoyAR = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+  const adminSupabase = createAdminClient()
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (adminSupabase.from('clases_reservas') as any)
+    .update({ estado: 'cancelada_alumno' })
+    .eq('alumno_id', user.id)
+    .eq('gimnasio_id', gym.id)
+    .eq('serie_id', params.serieId)
+    .eq('es_turno_fijo', true)
+    .eq('estado', 'confirmada')
+    .gte('fecha_ocurrencia', hoyAR)
+
+  if (error) return { error: error.message }
+  revalidatePath('/clases')
+  return { ok: true }
+}
