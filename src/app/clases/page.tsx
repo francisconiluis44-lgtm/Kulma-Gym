@@ -223,7 +223,8 @@ export default async function ClasesAlumnoPage() {
       .eq('gimnasio_id', gym.id)
       .gte('fecha', hoy)
       .lte('fecha', hasta),
-    adminSupabase
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (adminSupabase as any)
       .from('clases_reservas')
       .select('serie_id, excepcion_id, fecha_ocurrencia, alumno_id, es_turno_fijo')
       .eq('gimnasio_id', gym.id)
