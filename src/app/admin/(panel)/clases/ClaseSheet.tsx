@@ -41,8 +41,8 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
 
   // Inscriptos
   const [inscriptos, setInscriptos] = useState<{
-    alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[]
-    externos: { id: string; alumno_externo_id: string; nombre_completo: string }[]
+    alumnos: { id: string; nombre_completo: string; whatsapp: string | null; tieneTF: boolean }[]
+    externos: { id: string; alumno_externo_id: string; nombre_completo: string; tieneTF: boolean }[]
   } | null>(null)
   const [loadingInscriptos, setLoadingInscriptos] = useState(false)
   const [showAgregarExterno, setShowAgregarExterno] = useState(false)
