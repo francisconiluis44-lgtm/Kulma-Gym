@@ -16,7 +16,7 @@ function ChevronIcon({ open }: { open: boolean }) {
   )
 }
 
-function ClaseRow({ oc, quotaAgotada, cancelacionMismoDia, gymSlug }: { oc: ClaseInfo; quotaAgotada: boolean; cancelacionMismoDia?: boolean; gymSlug?: string }) {
+function ClaseRow({ oc, quotaAgotada, cancelacionMismoDia, gymSlug, seriesConTurnoFijo }: { oc: ClaseInfo; quotaAgotada: boolean; cancelacionMismoDia?: boolean; gymSlug?: string; seriesConTurnoFijo?: Set<string> }) {
   const hora = oc.hora_inicio.slice(0, 5)
   const sinCupo = !oc.yaReservada && !oc.cancelada && oc.cupo_maximo > 0 && oc.confirmadas >= oc.cupo_maximo
 
@@ -71,6 +71,7 @@ function ClaseRow({ oc, quotaAgotada, cancelacionMismoDia, gymSlug }: { oc: Clas
           quotaAgotada={quotaAgotada}
           cancelacionMismoDia={cancelacionMismoDia}
           gymSlug={gymSlug}
+          esTurnoFijo={oc.serie_id != null && (seriesConTurnoFijo?.has(oc.serie_id) ?? false)}
         />
       </div>
     </div>
@@ -98,12 +99,14 @@ export default function ClasesView({
   termino,
   cancelacionMismoDia,
   gymSlug,
+  seriesConTurnoFijo,
 }: {
   semanas: SemanaGroup[]
   quotaInfo?: QuotaInfo | null
   termino: TerminologiaClase
   cancelacionMismoDia?: boolean
   gymSlug?: string
+  seriesConTurnoFijo?: Set<string>
 }) {
   const [openWeek, setOpenWeek] = useState<string | null>(null)
   const [openDay, setOpenDay] = useState<string | null>(null)
@@ -253,6 +256,7 @@ export default function ClasesView({
                       quotaAgotada={quotaAgotada}
                       cancelacionMismoDia={cancelacionMismoDia}
                       gymSlug={gymSlug}
+                      seriesConTurnoFijo={seriesConTurnoFijo}
                     />
                   ))}
                 </div>
@@ -332,6 +336,7 @@ export default function ClasesView({
                                   quotaAgotada={quotaAgotadaSemana}
                                   cancelacionMismoDia={cancelacionMismoDia}
                                   gymSlug={gymSlug}
+                                  seriesConTurnoFijo={seriesConTurnoFijo}
                                 />
                               ))}
                             </div>

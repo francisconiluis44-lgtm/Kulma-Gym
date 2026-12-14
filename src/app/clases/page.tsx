@@ -225,7 +225,7 @@ export default async function ClasesAlumnoPage() {
       .lte('fecha', hasta),
     adminSupabase
       .from('clases_reservas')
-      .select('serie_id, excepcion_id, fecha_ocurrencia, alumno_id')
+      .select('serie_id, excepcion_id, fecha_ocurrencia, alumno_id, es_turno_fijo')
       .eq('gimnasio_id', gym.id)
       .eq('estado', 'confirmada')
       .gte('fecha_ocurrencia', hoy)
@@ -252,6 +252,7 @@ export default async function ClasesAlumnoPage() {
   const cntSerie: Record<string, number> = {}
   const cntExcep: Record<string, number> = {}
   const misReservas = new Set<string>()
+  const seriesConTurnoFijo = new Set<string>()
 
   for (const r of todasReservas ?? []) {
     if (r.excepcion_id) {
@@ -260,7 +261,11 @@ export default async function ClasesAlumnoPage() {
     } else if (r.serie_id && r.fecha_ocurrencia) {
       const k = `${r.serie_id}|${r.fecha_ocurrencia}`
       cntSerie[k] = (cntSerie[k] ?? 0) + 1
-      if (r.alumno_id === alumno?.id) misReservas.add(`s:${k}`)
+      if (r.alumno_id === alumno?.id) {
+        misReservas.add(`s:${k}`)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if ((r as any).es_turno_fijo) seriesConTurnoFijo.add(r.serie_id)
+      }
     }
   }
 
@@ -460,7 +465,7 @@ export default async function ClasesAlumnoPage() {
             <p className="text-navy font-body text-sm">No estás registrado como alumno de este gimnasio.</p>
           </div>
         ) : (
-          <ClasesView semanas={semanas} quotaInfo={quotaInfo} termino={termino} cancelacionMismoDia={gym.slug === 'taba' || gym.slug === 'fullbody'} gymSlug={gym.slug} />
+          <ClasesView semanas={semanas} quotaInfo={quotaInfo} termino={termino} cancelacionMismoDia={gym.slug === 'taba' || gym.slug === 'fullbody'} gymSlug={gym.slug} seriesConTurnoFijo={seriesConTurnoFijo} />
         )}
       </div>
     </div>

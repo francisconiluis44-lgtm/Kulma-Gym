@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAdminSession } from '@/lib/admin-auth'
 import { canUse } from '@/lib/plan-features'
 import { revalidatePath } from 'next/cache'
-import { addDays } from './dateUtils'
+import { addDays, getTodayAR } from './dateUtils'
 
 type Ok<T = void> = T extends void ? { ok: true } : { ok: true; data: T }
 type Err = { error: string }
@@ -324,8 +324,8 @@ export async function getInscriptos(
   excepcionId: string | null,
   fecha: string | null
 ): Promise<{
-  alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[]
-  externos: { id: string; alumno_externo_id: string; nombre_completo: string }[]
+  alumnos: { id: string; nombre_completo: string; whatsapp: string | null; tieneTF: boolean }[]
+  externos: { id: string; alumno_externo_id: string; nombre_completo: string; tieneTF: boolean }[]
 } | Err> {
   const { gimnasioId } = await getAdminSession()
   const supabase = createAdminClient()
@@ -349,7 +349,7 @@ export async function getInscriptos(
   if (resError) return { error: 'Error al cargar inscriptos.' }
 
   const ids = (reservas ?? []).map(r => r.alumno_id)
-  let alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[] = []
+  let alumnosBase: { id: string; nombre_completo: string; whatsapp: string | null }[] = []
   if (ids.length > 0) {
     const { data, error: alnError } = await supabase
       .from('alumnos')
@@ -357,7 +357,7 @@ export async function getInscriptos(
       .in('id', ids)
       .order('nombre_completo')
     if (alnError) return { error: 'Error al cargar datos de alumnos.' }
-    alumnos = data ?? []
+    alumnosBase = data ?? []
   }
 
   // External students
@@ -375,13 +375,49 @@ export async function getInscriptos(
 
   const { data: externasData } = await externasQuery
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const externos = ((externasData ?? []) as any[])
+  const externosBase = ((externasData ?? []) as any[])
     .map((r: any) => ({
       id: r.id as string,
       alumno_externo_id: r.alumno_externo_id as string,
       nombre_completo: (r.alumnos_externos?.nombre_completo ?? 'Desconocido') as string,
     }))
     .sort((a, b) => a.nombre_completo.localeCompare(b.nombre_completo))
+
+  // TF status: check who has future confirmada+es_turno_fijo rows for this series
+  const hoy = getTodayAR()
+  const alumnosConTF = new Set<string>()
+  const externosConTF = new Set<string>()
+
+  if (serieId) {
+    if (ids.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: tfRows } = await (supabase.from('clases_reservas') as any)
+        .select('alumno_id')
+        .eq('gimnasio_id', gimnasioId)
+        .eq('serie_id', serieId)
+        .eq('es_turno_fijo', true)
+        .eq('estado', 'confirmada')
+        .gte('fecha_ocurrencia', hoy)
+        .in('alumno_id', ids)
+      for (const r of tfRows ?? []) alumnosConTF.add(r.alumno_id as string)
+    }
+
+    const extIds = externosBase.map(e => e.alumno_externo_id)
+    if (extIds.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: tfExtRows } = await (supabase as any)
+        .from('clases_reservas_externas')
+        .select('alumno_externo_id')
+        .eq('gimnasio_id', gimnasioId)
+        .eq('serie_id', serieId)
+        .gte('fecha_ocurrencia', hoy)
+        .in('alumno_externo_id', extIds)
+      for (const r of (tfExtRows ?? []) as { alumno_externo_id: string }[]) externosConTF.add(r.alumno_externo_id)
+    }
+  }
+
+  const alumnos = alumnosBase.map(a => ({ ...a, tieneTF: alumnosConTF.has(a.id) }))
+  const externos = externosBase.map(e => ({ ...e, tieneTF: externosConTF.has(e.alumno_externo_id) }))
 
   return { alumnos, externos }
 }
@@ -660,7 +696,7 @@ export async function desinscribirAlumnoDeClase(params: {
 
   let query = supabase
     .from('clases_reservas')
-    .update({ estado: 'cancelada_alumno' })
+    .update({ estado: 'cancelada_admin' })
     .eq('alumno_id', params.alumnoId)
     .eq('gimnasio_id', gimnasioId)
     .eq('estado', 'confirmada')
@@ -867,7 +903,7 @@ export async function marcarTurnoFijoAdmin(params: {
   const supabase = createAdminClient()
 
   const fechasFuturas = Array.from({ length: 52 }, (_, i) =>
-    addDays(params.fechaOcurrencia, (i + 1) * 7)
+    addDays(params.fechaOcurrencia, i * 7)
   )
 
   if (params.alumnoId) {
@@ -886,7 +922,7 @@ export async function marcarTurnoFijoAdmin(params: {
 
     const toReactivate = fechasFuturas.filter(f => {
       const estado = existingMap.get(f)
-      return estado === 'cancelada_alumno' || estado === 'cancelada_admin'
+      return estado === 'cancelada_admin'
     })
     if (toReactivate.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

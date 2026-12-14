@@ -41,8 +41,8 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
 
   // Inscriptos
   const [inscriptos, setInscriptos] = useState<{
-    alumnos: { id: string; nombre_completo: string; whatsapp: string | null }[]
-    externos: { id: string; alumno_externo_id: string; nombre_completo: string }[]
+    alumnos: { id: string; nombre_completo: string; whatsapp: string | null; tieneTF: boolean }[]
+    externos: { id: string; alumno_externo_id: string; nombre_completo: string; tieneTF: boolean }[]
   } | null>(null)
   const [loadingInscriptos, setLoadingInscriptos] = useState(false)
   const [showAgregarExterno, setShowAgregarExterno] = useState(false)
@@ -535,12 +535,16 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                       )}
                       {clase.serie_id && !clase.cancelada && (
                         <button
-                          onClick={() => handleMarcarTurnoFijo({ alumnoId: a.id })}
-                          disabled={pendingTurnoFijoId === a.id}
-                          title="Marcar turno fijo"
-                          className="text-xs font-body font-semibold px-2 py-0.5 rounded-full bg-orange/10 text-orange hover:bg-orange/20 transition-colors disabled:opacity-50"
+                          onClick={() => !a.tieneTF && handleMarcarTurnoFijo({ alumnoId: a.id })}
+                          disabled={pendingTurnoFijoId === a.id || a.tieneTF}
+                          title={a.tieneTF ? 'Turno fijo activo' : 'Marcar turno fijo'}
+                          className={`text-xs font-body font-semibold px-2 py-0.5 rounded-full transition-colors disabled:opacity-50 ${
+                            a.tieneTF
+                              ? 'bg-green-100 text-green-700 cursor-default'
+                              : 'bg-orange/10 text-orange hover:bg-orange/20'
+                          }`}
                         >
-                          {pendingTurnoFijoId === a.id ? '…' : 'TF'}
+                          {pendingTurnoFijoId === a.id ? '…' : a.tieneTF ? '✓ TF' : 'TF'}
                         </button>
                       )}
                       <button
@@ -575,12 +579,16 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                     <div className="flex items-center gap-2 shrink-0">
                       {clase.serie_id && !clase.cancelada && (
                         <button
-                          onClick={() => handleMarcarTurnoFijo({ alumnoExternoId: e.alumno_externo_id })}
-                          disabled={pendingTurnoFijoId === e.alumno_externo_id}
-                          title="Marcar turno fijo"
-                          className="text-xs font-body font-semibold px-2 py-0.5 rounded-full bg-orange/10 text-orange hover:bg-orange/20 transition-colors disabled:opacity-50"
+                          onClick={() => !e.tieneTF && handleMarcarTurnoFijo({ alumnoExternoId: e.alumno_externo_id })}
+                          disabled={pendingTurnoFijoId === e.alumno_externo_id || e.tieneTF}
+                          title={e.tieneTF ? 'Turno fijo activo' : 'Marcar turno fijo'}
+                          className={`text-xs font-body font-semibold px-2 py-0.5 rounded-full transition-colors disabled:opacity-50 ${
+                            e.tieneTF
+                              ? 'bg-green-100 text-green-700 cursor-default'
+                              : 'bg-orange/10 text-orange hover:bg-orange/20'
+                          }`}
                         >
-                          {pendingTurnoFijoId === e.alumno_externo_id ? '…' : 'TF'}
+                          {pendingTurnoFijoId === e.alumno_externo_id ? '…' : e.tieneTF ? '✓ TF' : 'TF'}
                         </button>
                       )}
                       <button
