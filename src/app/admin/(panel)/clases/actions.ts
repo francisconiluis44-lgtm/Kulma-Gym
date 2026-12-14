@@ -867,7 +867,7 @@ export async function marcarTurnoFijoAdmin(params: {
   const supabase = createAdminClient()
 
   const fechasFuturas = Array.from({ length: 52 }, (_, i) =>
-    addDays(params.fechaOcurrencia, (i + 1) * 7)
+    addDays(params.fechaOcurrencia, i * 7)
   )
 
   if (params.alumnoId) {
