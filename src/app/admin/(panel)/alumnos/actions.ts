@@ -17,13 +17,32 @@ export async function archivarAlumno(alumnoId: string): Promise<{ ok: true } | {
 
   // Cancelar reservas futuras confirmadas
   const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+
+  // Reservas de clases recurrentes (fecha_ocurrencia conocida)
   await adminSupabase
     .from('clases_reservas')
-    .update({ estado: 'cancelada_alumno' })
+    .update({ estado: 'cancelada_gimnasio' })
     .eq('alumno_id', alumnoId)
     .eq('gimnasio_id', gimnasioId)
     .eq('estado', 'confirmada')
     .gte('fecha_ocurrencia', hoy)
+
+  // Reservas de clases especiales (fecha_ocurrencia es NULL, fecha está en clases_excepciones)
+  const { data: excFuturas } = await adminSupabase
+    .from('clases_excepciones')
+    .select('id')
+    .eq('gimnasio_id', gimnasioId)
+    .gte('fecha', hoy)
+  const excIds = (excFuturas ?? []).map(e => e.id)
+  if (excIds.length > 0) {
+    await adminSupabase
+      .from('clases_reservas')
+      .update({ estado: 'cancelada_gimnasio' })
+      .eq('alumno_id', alumnoId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('estado', 'confirmada')
+      .in('excepcion_id', excIds)
+  }
 
   revalidatePath(`/admin/alumnos/${alumnoId}`)
   revalidatePath('/admin/alumnos')
