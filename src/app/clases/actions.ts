@@ -260,7 +260,7 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
       .eq('gimnasio_id', gym.id)
       .eq('fecha_ocurrencia', params.fechaOcurrencia)
       .eq('serie_id', params.serieId ?? '')
-      .in('estado', ['cancelada_alumno', 'cancelada_admin'])
+      .in('estado', ['cancelada_alumno', 'cancelada_gimnasio'])
       .select('id')
     if (reactivateError) return { error: 'Error al reservar. Intentá de nuevo.' }
     if (reactivadas && reactivadas.length > 0) { revalidatePath('/clases'); return { ok: true } }
@@ -424,7 +424,7 @@ export async function marcarTurnoFijo(params: {
   // Reactivar canceladas (tanto alumno como admin) y marcarlas como turno fijo
   const toReactivate = fechasFuturas.filter(f => {
     const estado = existingMap.get(f)
-    return estado === 'cancelada_alumno' || estado === 'cancelada_admin'
+    return estado === 'cancelada_alumno' || estado === 'cancelada_gimnasio'
   })
   if (toReactivate.length > 0) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
