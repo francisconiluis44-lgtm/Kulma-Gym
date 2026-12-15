@@ -49,6 +49,7 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   const [busquedaExterno, setBusquedaExterno] = useState('')
   const [pendingExternoId, setPendingExternoId] = useState<string | null>(null)
   const [pendingTurnoFijoId, setPendingTurnoFijoId] = useState<string | null>(null)
+  const [pendingDesinscribirId, setPendingDesinscribirId] = useState<string | null>(null)
   const [pendingPrueba, setPendingPrueba] = useState(false)
 
   // Asistencia manual (post-clase)
@@ -108,15 +109,19 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
   }
 
   async function handleDesinscribirAlumno(alumnoId: string) {
+    setPendingDesinscribirId(alumnoId)
     const r = await desinscribirAlumnoDeClase({
       alumnoId,
       serieId: clase.serie_id,
       excepcionId: clase.excepcion_id,
       fechaOcurrencia: clase.fecha,
     })
+    setPendingDesinscribirId(null)
     if ('ok' in r) {
       router.refresh()
       await reloadInscriptos()
+    } else {
+      alert(r.error ?? 'Error al quitar el alumno.')
     }
   }
 
@@ -549,8 +554,9 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
                       )}
                       <button
                         onClick={() => handleDesinscribirAlumno(a.id)}
+                        disabled={pendingDesinscribirId === a.id}
                         title="Quitar de la clase"
-                        className="w-6 h-6 flex items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 transition-colors"
+                        className="w-6 h-6 flex items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 transition-colors disabled:opacity-50"
                       >
                         <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
