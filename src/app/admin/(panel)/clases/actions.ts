@@ -922,7 +922,7 @@ export async function marcarTurnoFijoAdmin(params: {
 
     const toReactivate = fechasFuturas.filter(f => {
       const estado = existingMap.get(f)
-      return estado === 'cancelada_gimnasio'
+      return estado === 'cancelada_gimnasio' || estado === 'cancelada_alumno'
     })
     if (toReactivate.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
