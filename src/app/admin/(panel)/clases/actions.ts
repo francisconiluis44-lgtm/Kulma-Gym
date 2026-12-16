@@ -1150,12 +1150,20 @@ export async function desactivarSerie(serieId: string): Promise<Result> {
     .eq('serie_id', serieId)
     .is('fecha_hasta', null)
 
-  // Cancelar reservas futuras confirmadas
+  // Cancelar reservas futuras confirmadas (internos)
   await supabase
     .from('clases_reservas')
-    .update({ estado: 'cancelada' })
+    .update({ estado: 'cancelada_gimnasio' })
     .eq('serie_id', serieId)
     .eq('estado', 'confirmada')
+    .gte('fecha_ocurrencia', hoy)
+
+  // Eliminar reservas futuras de externos
+  await (supabase as any)
+    .from('clases_reservas_externas')
+    .delete()
+    .eq('serie_id', serieId)
+    .eq('gimnasio_id', gimnasioId)
     .gte('fecha_ocurrencia', hoy)
 
   // Desactivar la serie
