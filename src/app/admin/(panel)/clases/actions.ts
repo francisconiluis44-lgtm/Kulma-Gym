@@ -985,6 +985,46 @@ export async function marcarTurnoFijoAdmin(params: {
   return { ok: true }
 }
 
+// ─── Quitar turno fijo desde admin ─────────────────────────────────────────
+export async function quitarTurnoFijoAdmin(params: {
+  serieId: string
+  alumnoId?: string
+  alumnoExternoId?: string
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  if (!params.alumnoId && !params.alumnoExternoId) return { error: 'Falta el alumno.' }
+
+  const supabase = createAdminClient()
+  const hoy = getTodayAR()
+
+  if (params.alumnoId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase.from('clases_reservas') as any)
+      .update({ estado: 'cancelada_gimnasio', es_turno_fijo: false })
+      .eq('alumno_id', params.alumnoId)
+      .eq('serie_id', params.serieId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('es_turno_fijo', true)
+      .eq('estado', 'confirmada')
+      .gte('fecha_ocurrencia', hoy)
+    if (error) return { error: 'Error al quitar turno fijo.' }
+  } else if (params.alumnoExternoId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any)
+      .from('clases_reservas_externas')
+      .delete()
+      .eq('alumno_externo_id', params.alumnoExternoId)
+      .eq('serie_id', params.serieId)
+      .eq('gimnasio_id', gimnasioId)
+      .gte('fecha_ocurrencia', hoy)
+    if (error) return { error: 'Error al quitar turno fijo.' }
+  }
+
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
 // ─── Listado unificado (internos + externos) para asistencia manual ──────
 export async function getAlumnosYExternosDisponibles(): Promise<
   {
