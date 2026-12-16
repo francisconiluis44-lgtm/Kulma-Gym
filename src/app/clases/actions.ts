@@ -403,6 +403,16 @@ export async function marcarTurnoFijo(params: {
 
   const adminSupabase = createAdminClient()
 
+  // Marcar la reserva de esta semana como turno fijo
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (adminSupabase.from('clases_reservas') as any)
+    .update({ es_turno_fijo: true })
+    .eq('alumno_id', user.id)
+    .eq('serie_id', params.serieId)
+    .eq('gimnasio_id', gym.id)
+    .eq('fecha_ocurrencia', params.fechaOcurrencia)
+    .eq('estado', 'confirmada')
+
   const fechasFuturas = Array.from({ length: 52 }, (_, i) =>
     addDays(params.fechaOcurrencia, (i + 1) * 7)
   )
