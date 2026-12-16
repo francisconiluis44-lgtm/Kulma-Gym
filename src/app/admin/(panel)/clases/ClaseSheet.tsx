@@ -155,13 +155,19 @@ export default function ClaseSheet({ clase, diaNombre, onClose }: Props) {
     if (!clase.serie_id) return
     const key = params.alumnoId ?? params.alumnoExternoId ?? ''
     setPendingTurnoFijoId(key)
-    await marcarTurnoFijoAdmin({
+    const r = await marcarTurnoFijoAdmin({
       serieId: clase.serie_id,
       fechaOcurrencia: clase.fecha,
       alumnoId: params.alumnoId,
       alumnoExternoId: params.alumnoExternoId,
     })
     setPendingTurnoFijoId(null)
+    if ('ok' in r) {
+      router.refresh()
+      await reloadInscriptos()
+    } else {
+      alert(r.error ?? 'Error al marcar turno fijo.')
+    }
   }
 
   async function handleInscribirPrueba() {
