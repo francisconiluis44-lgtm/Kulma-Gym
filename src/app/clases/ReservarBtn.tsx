@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { reservarClase, cancelarReserva, marcarTurnoFijo, darDeBajaTurnoFijo } from './actions'
 
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
 export default function ReservarBtn({
   serieId, excepcionId, fechaOcurrencia, horaInicio, cupoMaximo, confirmadas, yaReservada, cancelada, quotaAgotada, cancelacionMismoDia, gymSlug, esTurnoFijo,
 }: Props) {
+  const router = useRouter()
   const [reservada, setReservada] = useState(yaReservada)
   const [ocupadas, setOcupadas] = useState(confirmadas)
   const [msg, setMsg] = useState<{ type: 'ok' | 'error'; text: string } | null>(null)
@@ -49,9 +51,11 @@ export default function ReservarBtn({
       const result = await reservarClase({ serieId, excepcionId, fechaOcurrencia, cupoMaximo })
       if ('ok' in result) {
         setReservada(true)
-        setOcupadas(prev => prev + 1)
+        if (!result.alreadyReserved) {
+          setOcupadas(prev => prev + 1)
+        }
         setMsg(null)
-        if (gymSlug === 'fullbody' && serieId !== null) {
+        if (gymSlug === 'fullbody' && serieId !== null && !result.alreadyReserved) {
           setShowTurnoFijo(true)
         }
       } else {
@@ -97,6 +101,7 @@ export default function ReservarBtn({
       setShowTurnoFijo(false)
       if ('ok' in result) {
         setTurnoFijoHecho(true)
+        router.refresh()
       } else {
         setMsg({ type: 'error', text: result.error })
       }

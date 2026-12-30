@@ -36,7 +36,7 @@ interface ReservaParams {
   cupoMaximo: number
 }
 
-export async function reservarClase(params: ReservaParams): Promise<{ ok: true } | { error: string }> {
+export async function reservarClase(params: ReservaParams): Promise<{ ok: true; alreadyReserved?: boolean } | { error: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'No autenticado.' }
@@ -260,7 +260,7 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
       .eq('gimnasio_id', gym.id)
       .eq('fecha_ocurrencia', params.fechaOcurrencia)
       .eq('serie_id', params.serieId ?? '')
-      .in('estado', ['cancelada_alumno', 'cancelada_gimnasio'])
+      .eq('estado', 'cancelada_alumno')
       .select('id')
     if (reactivateError) return { error: 'Error al reservar. Intentá de nuevo.' }
     if (reactivadas && reactivadas.length > 0) { revalidatePath('/clases'); return { ok: true } }
@@ -281,7 +281,6 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
 
   if (error) {
     if (error.code === '23505') {
-      // A row in an unexpected state is blocking the insert — try to reactivate it
       if (params.serieId && !params.excepcionId) {
         const { data: bloqueante } = await adminSupabase
           .from('clases_reservas')
@@ -290,15 +289,22 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
           .eq('gimnasio_id', gym.id)
           .eq('serie_id', params.serieId)
           .eq('fecha_ocurrencia', params.fechaOcurrencia)
-          .neq('estado', 'confirmada')
           .maybeSingle()
         if (bloqueante) {
-          await adminSupabase
-            .from('clases_reservas')
-            .update({ estado: 'confirmada' })
-            .eq('id', bloqueante.id)
-          revalidatePath('/clases')
-          return { ok: true }
+          if (bloqueante.estado === 'cancelada_alumno') {
+            await adminSupabase
+              .from('clases_reservas')
+              .update({ estado: 'confirmada' })
+              .eq('id', bloqueante.id)
+            revalidatePath('/clases')
+            return { ok: true }
+          }
+          if (bloqueante.estado === 'confirmada') {
+            revalidatePath('/clases')
+            return { ok: true, alreadyReserved: true }
+          }
+          // cancelada_gimnasio: el alumno no puede autogestionarlo
+          return { error: 'Esta inscripción fue cancelada por el gimnasio. Contactate con la profesora.' }
         }
       }
       return { error: 'Ya tenés una reserva para esta clase.' }
@@ -402,6 +408,16 @@ export async function marcarTurnoFijo(params: {
   if (gym.slug !== 'fullbody') return { error: 'No disponible.' }
 
   const adminSupabase = createAdminClient()
+
+  // Marcar la reserva de esta semana como turno fijo
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (adminSupabase.from('clases_reservas') as any)
+    .update({ es_turno_fijo: true })
+    .eq('alumno_id', user.id)
+    .eq('serie_id', params.serieId)
+    .eq('gimnasio_id', gym.id)
+    .eq('fecha_ocurrencia', params.fechaOcurrencia)
+    .eq('estado', 'confirmada')
 
   const fechasFuturas = Array.from({ length: 52 }, (_, i) =>
     addDays(params.fechaOcurrencia, (i + 1) * 7)

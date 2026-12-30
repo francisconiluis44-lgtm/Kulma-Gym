@@ -922,7 +922,7 @@ export async function marcarTurnoFijoAdmin(params: {
 
     const toReactivate = fechasFuturas.filter(f => {
       const estado = existingMap.get(f)
-      return estado === 'cancelada_gimnasio'
+      return estado === 'cancelada_gimnasio' || estado === 'cancelada_alumno'
     })
     if (toReactivate.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -979,6 +979,46 @@ export async function marcarTurnoFijoAdmin(params: {
       const { error } = await (supabase as any).from('clases_reservas_externas').insert(toInsert)
       if (error && error.code !== '23505') return { error: 'Error al marcar turno fijo.' }
     }
+  }
+
+  revalidatePath('/admin/clases')
+  return { ok: true }
+}
+
+// ─── Quitar turno fijo desde admin ─────────────────────────────────────────
+export async function quitarTurnoFijoAdmin(params: {
+  serieId: string
+  alumnoId?: string
+  alumnoExternoId?: string
+}): Promise<Result> {
+  const { gimnasioId, plan } = await getAdminSession()
+  if (!canUse(plan, 'clases')) return { error: 'Plan no habilitado.' }
+  if (!params.alumnoId && !params.alumnoExternoId) return { error: 'Falta el alumno.' }
+
+  const supabase = createAdminClient()
+  const hoy = getTodayAR()
+
+  if (params.alumnoId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase.from('clases_reservas') as any)
+      .update({ estado: 'cancelada_gimnasio', es_turno_fijo: false })
+      .eq('alumno_id', params.alumnoId)
+      .eq('serie_id', params.serieId)
+      .eq('gimnasio_id', gimnasioId)
+      .eq('es_turno_fijo', true)
+      .eq('estado', 'confirmada')
+      .gte('fecha_ocurrencia', hoy)
+    if (error) return { error: 'Error al quitar turno fijo.' }
+  } else if (params.alumnoExternoId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any)
+      .from('clases_reservas_externas')
+      .delete()
+      .eq('alumno_externo_id', params.alumnoExternoId)
+      .eq('serie_id', params.serieId)
+      .eq('gimnasio_id', gimnasioId)
+      .gte('fecha_ocurrencia', hoy)
+    if (error) return { error: 'Error al quitar turno fijo.' }
   }
 
   revalidatePath('/admin/clases')
@@ -1110,12 +1150,20 @@ export async function desactivarSerie(serieId: string): Promise<Result> {
     .eq('serie_id', serieId)
     .is('fecha_hasta', null)
 
-  // Cancelar reservas futuras confirmadas
+  // Cancelar reservas futuras confirmadas (internos)
   await supabase
     .from('clases_reservas')
-    .update({ estado: 'cancelada' })
+    .update({ estado: 'cancelada_gimnasio' })
     .eq('serie_id', serieId)
     .eq('estado', 'confirmada')
+    .gte('fecha_ocurrencia', hoy)
+
+  // Eliminar reservas futuras de externos
+  await (supabase as any)
+    .from('clases_reservas_externas')
+    .delete()
+    .eq('serie_id', serieId)
+    .eq('gimnasio_id', gimnasioId)
     .gte('fecha_ocurrencia', hoy)
 
   // Desactivar la serie

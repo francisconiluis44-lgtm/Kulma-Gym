@@ -204,7 +204,8 @@ export default async function ClasesAlumnoPage() {
   const [
     { data: versiones },
     { data: excepciones },
-    { data: serieReservas },
+    { data: alumnoReservas },
+    { data: classCounts },
   ] = await Promise.all([
     adminSupabase
       .from('clases_versiones')
@@ -223,14 +224,27 @@ export default async function ClasesAlumnoPage() {
       .eq('gimnasio_id', gym.id)
       .gte('fecha', hoy)
       .lte('fecha', hasta),
+    // Query A — solo reservas del alumno autenticado.
+    // Retorna máx ~42 filas (una por día del período) sin importar el volumen del gimnasio.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (adminSupabase as any)
-      .from('clases_reservas')
-      .select('serie_id, excepcion_id, fecha_ocurrencia, alumno_id, es_turno_fijo')
-      .eq('gimnasio_id', gym.id)
-      .eq('estado', 'confirmada')
-      .gte('fecha_ocurrencia', hoy)
-      .lte('fecha_ocurrencia', hasta),
+    alumno
+      ? (adminSupabase as any)
+          .from('clases_reservas')
+          .select('serie_id, fecha_ocurrencia, es_turno_fijo')
+          .eq('alumno_id', alumno.id)
+          .eq('gimnasio_id', gym.id)
+          .eq('estado', 'confirmada')
+          .gte('fecha_ocurrencia', hoy)
+          .lte('fecha_ocurrencia', hasta)
+      : Promise.resolve({ data: [] as Array<{ serie_id: string; fecha_ocurrencia: string; es_turno_fijo: boolean | null }> }),
+    // Query B — conteo agregado por ocurrencia vía RPC.
+    // Retorna una fila por (serie_id, fecha_ocurrencia), no una por alumno.
+    // Escala ilimitado: ~42 días × series activas = <300 filas siempre.
+    adminSupabase.rpc('get_class_counts', {
+      p_gimnasio_id: gym.id,
+      p_desde: hoy,
+      p_hasta: hasta,
+    }),
   ])
 
   // Exception-based bookings have fecha_ocurrencia IS NULL (per DB constraint) so they are
@@ -247,26 +261,35 @@ export default async function ClasesAlumnoPage() {
     excepcionReservas = data ?? []
   }
 
-  const todasReservas = [...(serieReservas ?? []), ...excepcionReservas]
-
   // Build count maps and student's reservation keys
   const cntSerie: Record<string, number> = {}
   const cntExcep: Record<string, number> = {}
   const misReservas = new Set<string>()
   const seriesConTurnoFijo = new Set<string>()
 
-  for (const r of todasReservas ?? []) {
+  // Cupos clases recurrentes: RPC retorna una fila por ocurrencia, no una por alumno.
+  // Nunca se trunca a 1,000 independientemente del volumen de inscriptos.
+  for (const row of (classCounts ?? []) as Array<{ serie_id: string; fecha_ocurrencia: string; confirmadas: number }>) {
+    if (row.serie_id && row.fecha_ocurrencia) {
+      cntSerie[`${row.serie_id}|${row.fecha_ocurrencia}`] = Number(row.confirmadas)
+    }
+  }
+
+  // Cupos y estado alumno en clases especiales: excepcionReservas ya está filtrado por
+  // excepcion_id específicos de la semana visible — no hay riesgo de truncamiento.
+  for (const r of excepcionReservas) {
     if (r.excepcion_id) {
       cntExcep[r.excepcion_id] = (cntExcep[r.excepcion_id] ?? 0) + 1
       if (r.alumno_id === alumno?.id) misReservas.add(`ex:${r.excepcion_id}`)
-    } else if (r.serie_id && r.fecha_ocurrencia) {
-      const k = `${r.serie_id}|${r.fecha_ocurrencia}`
-      cntSerie[k] = (cntSerie[k] ?? 0) + 1
-      if (r.alumno_id === alumno?.id) {
-        misReservas.add(`s:${k}`)
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        if ((r as any).es_turno_fijo) seriesConTurnoFijo.add(r.serie_id)
-      }
+    }
+  }
+
+  // Estado del alumno en clases recurrentes: alumnoReservas está filtrado por alumno_id.
+  // Siempre exacto — el alumno tiene a lo sumo ~42 reservas en el período.
+  for (const r of (alumnoReservas ?? []) as Array<{ serie_id: string | null; fecha_ocurrencia: string | null; es_turno_fijo: boolean | null }>) {
+    if (r.serie_id && r.fecha_ocurrencia) {
+      misReservas.add(`s:${r.serie_id}|${r.fecha_ocurrencia}`)
+      if (r.es_turno_fijo) seriesConTurnoFijo.add(r.serie_id)
     }
   }
 

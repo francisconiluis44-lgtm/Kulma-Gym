@@ -749,6 +749,10 @@ export type Database = {
         }
         Returns: unknown
       }
+      get_class_counts: {
+        Args: { p_gimnasio_id: string; p_desde: string; p_hasta: string }
+        Returns: { serie_id: string; fecha_ocurrencia: string; confirmadas: number }[]
+      }
     }
     Enums: {
       [_ in never]: never

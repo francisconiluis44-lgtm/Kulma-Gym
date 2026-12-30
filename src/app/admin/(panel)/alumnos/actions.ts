@@ -74,6 +74,16 @@ export async function archivarAlumnoExterno(externoId: string): Promise<{ ok: tr
     .eq('id', externoId)
     .eq('gimnasio_id', gimnasioId)
   if (error) return { error: 'Error al archivar el alumno.' }
+
+  // Eliminar reservas futuras (turno fijo y manuales)
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+  await (adminSupabase as any)
+    .from('clases_reservas_externas')
+    .delete()
+    .eq('alumno_externo_id', externoId)
+    .eq('gimnasio_id', gimnasioId)
+    .gte('fecha_ocurrencia', hoy)
+
   revalidatePath('/admin/alumnos')
   return { ok: true }
 }
@@ -95,6 +105,14 @@ export async function desarchivarAlumnoExterno(externoId: string): Promise<{ ok:
 export async function eliminarAlumnoExterno(externoId: string): Promise<{ ok: true } | { error: string }> {
   const { gimnasioId } = await getAdminSession()
   const adminSupabase = createAdminClient()
+
+  // Eliminar todas sus reservas antes de borrar el alumno
+  await (adminSupabase as any)
+    .from('clases_reservas_externas')
+    .delete()
+    .eq('alumno_externo_id', externoId)
+    .eq('gimnasio_id', gimnasioId)
+
   const { error } = await adminSupabase
     .from('alumnos_externos')
     .delete()
