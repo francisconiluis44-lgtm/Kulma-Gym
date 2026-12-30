@@ -260,7 +260,7 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true; 
       .eq('gimnasio_id', gym.id)
       .eq('fecha_ocurrencia', params.fechaOcurrencia)
       .eq('serie_id', params.serieId ?? '')
-      .in('estado', ['cancelada_alumno', 'cancelada_gimnasio'])
+      .eq('estado', 'cancelada_alumno')
       .select('id')
     if (reactivateError) return { error: 'Error al reservar. Intentá de nuevo.' }
     if (reactivadas && reactivadas.length > 0) { revalidatePath('/clases'); return { ok: true } }
@@ -291,14 +291,20 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true; 
           .eq('fecha_ocurrencia', params.fechaOcurrencia)
           .maybeSingle()
         if (bloqueante) {
-          if (bloqueante.estado !== 'confirmada') {
+          if (bloqueante.estado === 'cancelada_alumno') {
             await adminSupabase
               .from('clases_reservas')
               .update({ estado: 'confirmada' })
               .eq('id', bloqueante.id)
+            revalidatePath('/clases')
+            return { ok: true }
           }
-          revalidatePath('/clases')
-          return { ok: true, alreadyReserved: bloqueante.estado === 'confirmada' }
+          if (bloqueante.estado === 'confirmada') {
+            revalidatePath('/clases')
+            return { ok: true, alreadyReserved: true }
+          }
+          // cancelada_gimnasio: el alumno no puede autogestionarlo
+          return { error: 'Esta inscripción fue cancelada por el gimnasio. Contactate con la profesora.' }
         }
       }
       return { error: 'Ya tenés una reserva para esta clase.' }
