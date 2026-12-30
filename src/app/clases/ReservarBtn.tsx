@@ -51,9 +51,11 @@ export default function ReservarBtn({
       const result = await reservarClase({ serieId, excepcionId, fechaOcurrencia, cupoMaximo })
       if ('ok' in result) {
         setReservada(true)
-        setOcupadas(prev => prev + 1)
+        if (!result.alreadyReserved) {
+          setOcupadas(prev => prev + 1)
+        }
         setMsg(null)
-        if (gymSlug === 'fullbody' && serieId !== null) {
+        if (gymSlug === 'fullbody' && serieId !== null && !result.alreadyReserved) {
           setShowTurnoFijo(true)
         }
       } else {

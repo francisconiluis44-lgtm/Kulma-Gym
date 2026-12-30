@@ -36,7 +36,7 @@ interface ReservaParams {
   cupoMaximo: number
 }
 
-export async function reservarClase(params: ReservaParams): Promise<{ ok: true } | { error: string }> {
+export async function reservarClase(params: ReservaParams): Promise<{ ok: true; alreadyReserved?: boolean } | { error: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'No autenticado.' }
@@ -281,7 +281,6 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
 
   if (error) {
     if (error.code === '23505') {
-      // A row in an unexpected state is blocking the insert — try to reactivate it
       if (params.serieId && !params.excepcionId) {
         const { data: bloqueante } = await adminSupabase
           .from('clases_reservas')
@@ -290,15 +289,16 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true }
           .eq('gimnasio_id', gym.id)
           .eq('serie_id', params.serieId)
           .eq('fecha_ocurrencia', params.fechaOcurrencia)
-          .neq('estado', 'confirmada')
           .maybeSingle()
         if (bloqueante) {
-          await adminSupabase
-            .from('clases_reservas')
-            .update({ estado: 'confirmada' })
-            .eq('id', bloqueante.id)
+          if (bloqueante.estado !== 'confirmada') {
+            await adminSupabase
+              .from('clases_reservas')
+              .update({ estado: 'confirmada' })
+              .eq('id', bloqueante.id)
+          }
           revalidatePath('/clases')
-          return { ok: true }
+          return { ok: true, alreadyReserved: bloqueante.estado === 'confirmada' }
         }
       }
       return { error: 'Ya tenés una reserva para esta clase.' }
