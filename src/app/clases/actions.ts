@@ -118,11 +118,11 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true; 
   // Cuota mensual/semanal + vencimiento de membresía
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: alumnoData } = await (adminSupabase.from('alumnos') as any)
-    .select('clases_por_mes, clases_por_semana, fecha_vencimiento')
+    .select('clases_por_mes, clases_por_semana, fecha_vencimiento, membresia_at')
     .eq('id', user.id)
     .single()
 
-  const alumnoQ = alumnoData as { clases_por_mes?: number | null; clases_por_semana?: number | null; fecha_vencimiento?: string | null } | null
+  const alumnoQ = alumnoData as { clases_por_mes?: number | null; clases_por_semana?: number | null; fecha_vencimiento?: string | null; membresia_at?: string | null } | null
 
   // Bloquear si la clase es después del vencimiento de la membresía (no aplica a Fullbody)
   if (gym.slug !== 'fullbody' && alumnoQ?.fecha_vencimiento && params.fechaOcurrencia > alumnoQ.fecha_vencimiento) {
@@ -190,7 +190,9 @@ export async function reservarClase(params: ReservaParams): Promise<{ ok: true; 
 
       let countQuery
       if (usaTabaMembresia) {
-        const inicioMembresia = addDays(alumnoQ.fecha_vencimiento!, -31)
+        const inicioMembresia = alumnoQ.membresia_at
+          ? new Date(alumnoQ.membresia_at).toISOString().split('T')[0]!
+          : addDays(alumnoQ.fecha_vencimiento!, -31)
         countQuery = adminSupabase
           .from('clases_reservas')
           .select('id', { count: 'exact', head: true })

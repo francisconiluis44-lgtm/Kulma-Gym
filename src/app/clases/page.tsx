@@ -134,12 +134,12 @@ export default async function ClasesAlumnoPage() {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: alumnoRaw } = await (adminSupabase.from('alumnos') as any)
-    .select('id, nombre_completo, clases_por_mes, clases_por_semana')
+    .select('id, nombre_completo, clases_por_mes, clases_por_semana, fecha_vencimiento, membresia_at')
     .eq('id', user.id)
     .eq('gimnasio_id', gym.id)
     .single()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const alumno = alumnoRaw as { id: string; nombre_completo: string; clases_por_mes?: number | null; clases_por_semana?: number | null } | null
+  const alumno = alumnoRaw as { id: string; nombre_completo: string; clases_por_mes?: number | null; clases_por_semana?: number | null; fecha_vencimiento?: string | null; membresia_at?: string | null } | null
 
   const hoy = getTodayAR()
   const hasta = addDays(hoy, 41)
@@ -156,20 +156,39 @@ export default async function ClasesAlumnoPage() {
   const cuotaMes = alumno?.clases_por_mes ?? null
   let clasesUsadasMes = 0
   if (cuotaMes !== null && alumno) {
-    const [yearStr, monthStr] = hoy.split('-')
-    const inicioMes = `${yearStr}-${monthStr}-01`
-    const nextMonthNum = parseInt(monthStr) + 1
-    const finMes = nextMonthNum > 12
-      ? `${parseInt(yearStr) + 1}-01-01`
-      : `${yearStr}-${String(nextMonthNum).padStart(2, '0')}-01`
-    const { count } = await adminSupabase
+    let inicioMes: string
+    let finMes: string | null = null
+
+    if (gym.slug === 'taba' && alumno.fecha_vencimiento) {
+      // Para TABA: contar por período de membresía (no mes calendario)
+      // El período inicia en la fecha de renovación (membresia_at) o en vencimiento - 31 días
+      if (alumno.membresia_at) {
+        inicioMes = new Date(alumno.membresia_at).toISOString().split('T')[0]
+      } else {
+        const vencDate = new Date(alumno.fecha_vencimiento + 'T12:00:00Z')
+        vencDate.setUTCDate(vencDate.getUTCDate() - 31)
+        inicioMes = vencDate.toISOString().split('T')[0]
+      }
+      finMes = alumno.fecha_vencimiento
+    } else {
+      const [yearStr, monthStr] = hoy.split('-')
+      inicioMes = `${yearStr}-${monthStr}-01`
+      const nextMonthNum = parseInt(monthStr) + 1
+      finMes = nextMonthNum > 12
+        ? `${parseInt(yearStr) + 1}-01-01`
+        : `${yearStr}-${String(nextMonthNum).padStart(2, '0')}-01`
+    }
+
+    const query = adminSupabase
       .from('clases_reservas')
       .select('id', { count: 'exact', head: true })
       .eq('alumno_id', alumno.id)
       .eq('gimnasio_id', gym.id)
       .in('estado', ['confirmada', 'asistida', 'ausente'])
       .gte('fecha_ocurrencia', inicioMes)
-      .lt('fecha_ocurrencia', finMes)
+    const { count } = finMes
+      ? await query.lte('fecha_ocurrencia', finMes)
+      : await query
     clasesUsadasMes = count ?? 0
   }
   const cuotaSemana = alumno?.clases_por_semana ?? null
